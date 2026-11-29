@@ -20,7 +20,8 @@ pub fn run(request: &str, app_id: Option<&str>) -> i32 {
     cxx_qt::init_crate!(fili_term);
     cxx_qt::init_qml_module!("Fili.Term");
     // Software rendering like the rest of the shell: no GPU context, smaller memory
-    if std::env::var_os("QT_QUICK_BACKEND").is_none() {
+    let set_backend = std::env::var_os("QT_QUICK_BACKEND").is_none();
+    if set_backend {
         // SAFETY: nothing else runs yet (single thread, before Qt starts)
         unsafe { std::env::set_var("QT_QUICK_BACKEND", "software") };
     }
@@ -34,6 +35,13 @@ pub fn run(request: &str, app_id: Option<&str>) -> i32 {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from("qrc:/qt/qml/Fili/Term/qml/App.qml"));
+    }
+    // The first window has fixed the backend for the whole process: the variable goes, so the programs started from
+    // here (herdr, modes, applications opened from a shell) render as they would anywhere else. A Qt video player
+    // started from a shell of the terminal drew nothing under the software backend.
+    if set_backend {
+        // SAFETY: the window is created; the Qt threads started so far do not read the environment
+        unsafe { std::env::remove_var("QT_QUICK_BACKEND") };
     }
     let code = match app.as_mut() {
         Some(app) => app.exec(),
