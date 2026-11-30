@@ -1638,7 +1638,7 @@ Window {
         }
         // Where the search field starts: at the left of the window buttons (the field and its two arrows)
         readonly property real windowEdge: liaButton.visible ? liaButton.x : win.windowButtons ? windowButton.x : width - FiliTheme.margin
-        readonly property real searchLeft: windowEdge - FiliTheme.space3 - searchNav.width - FiliTheme.space1 - 180
+        readonly property real searchLeft: windowEdge - FiliTheme.space3 - searchNav.width - FiliTheme.space1 - 200
         // The tools, left of the search field: as many buttons as the window has room for (win.headerActions), More for
         // those that did not fit, and the new tab button. Each is also a key and an entry of the bar menu: the header
         // can be hidden
@@ -1715,7 +1715,7 @@ Window {
         width: parent.width
         visible: win.headerShown
         height: win.headerShown ? FiliTheme.borderWidth : 0
-        color: FiliTheme.border
+        color: FiliTheme.divider
     }
 
     // Tabs, from two: one per shell of the window, the kit's tab row (move, close, detach). Each item shows what the tab does:
@@ -1789,8 +1789,9 @@ Window {
         anchors { left: sidebar.right; right: parent.right; top: tabRow.visible ? tabRow.bottom : toolbarLine.bottom; bottom: debug.top }
     }
 
-    // Search in the history, as in Casier: a field in the header (surface, border, accent when focused); without a
-    // header it appears over the top right of the terminal while it is used. Counter inside, Enter / Shift+Enter move
+    // Search in the history: in the header, the look of the kit's search field (fili-ui 0.9: 30 high, radius 8, a magnifier,
+    // no frame until it has the focus, tinted while a search is applied); without a header it appears over the top right of
+    // the terminal while it is used. Counter inside, Enter / Shift+Enter move
     Rectangle {
         id: searchBar
         readonly property bool inHeader: win.headerShown
@@ -1798,16 +1799,26 @@ Window {
         x: inHeader ? toolbar.x + toolbar.searchLeft : stack.x + stack.width - width - searchNav.width - FiliTheme.space4 - 12 - FiliTheme.space1
         y: inHeader ? (toolbar.height - height) / 2 : stack.y + FiliTheme.space3
         z: 60
-        width: inHeader ? 180 : 240
-        height: 26
-        radius: FiliTheme.radiusControl
+        width: inHeader ? 200 : 240
+        height: 30
+        radius: 8
         readonly property bool tinted: win.attending && inHeader
-        color: tinted ? win.tintSurface : FiliTheme.surface
-        border.width: FiliTheme.borderWidth
-        border.color: tinted ? (searchField.activeFocus ? win.onAccent : win.tintBorder) : searchField.activeFocus ? FiliTheme.accentColor : FiliTheme.border
+        readonly property bool applied: searchField.text !== "" && win.view !== null && win.view.searchActive
+        color: tinted ? win.tintSurface : applied ? FiliTheme.alpha(FiliTheme.accentColor, 0.14) : FiliTheme.surface
+        // Floating over the terminal it keeps a frame; in the header only while focused or applied
+        border.width: !inHeader || searchField.activeFocus || applied || tinted ? FiliTheme.borderWidth : 0
+        border.color: tinted ? (searchField.activeFocus ? win.onAccent : win.tintBorder) : searchField.activeFocus || applied ? FiliTheme.accentColor : FiliTheme.border
         readonly property bool none: win.view !== null && win.view.searchActive && win.view.searchCount === 0
+        FiliIcon {
+            id: lens
+            anchors { left: parent.left; leftMargin: FiliTheme.space2 + 2; verticalCenter: parent.verticalCenter }
+            name: "search"
+            size: 15
+            color: searchBar.tinted ? FiliTheme.alpha(win.onAccent, 0.7) : searchField.activeFocus || searchBar.applied ? FiliTheme.textSecondary : FiliTheme.muted
+            MouseArea { anchors { fill: parent; margins: -6 } onClicked: searchField.forceActiveFocus() }
+        }
         Text {
-            anchors { left: parent.left; leftMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
+            anchors { left: lens.right; leftMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
             visible: searchField.text === ""
             text: Aeroport.tr("Search")
             font.family: FiliTheme.font
@@ -1816,13 +1827,13 @@ Window {
         }
         TextInput {
             id: searchField
-            anchors { left: parent.left; leftMargin: FiliTheme.space2; right: counter.visible ? counter.left : clear.visible ? clear.left : parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
+            anchors { left: lens.right; leftMargin: FiliTheme.space2; right: counter.visible ? counter.left : clear.visible ? clear.left : parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
             clip: true
             selectByMouse: true
             font.family: FiliTheme.font
             font.pixelSize: FiliTheme.size
             color: searchBar.tinted ? win.onAccent : FiliTheme.text
-            selectionColor: FiliTheme.surfaceActive
+            selectionColor: FiliTheme.selectionText
             selectedTextColor: FiliTheme.text
             Accessible.name: Aeroport.tr("Find in History")
             onTextChanged: if (win.view) win.view.search(text)
@@ -2273,7 +2284,7 @@ Window {
         visible: win.footerShown
         height: win.footerShown ? FiliTheme.statusHeight : 0
         color: win.attending ? FiliTheme.accentColor : FiliTheme.backgroundDeep
-        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.border }
+        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.divider }
         // What the window waits for, over the usual content (a question or an error of the footer stays above it)
         Rectangle {
             visible: win.attending
