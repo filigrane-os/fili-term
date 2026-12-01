@@ -12,14 +12,73 @@ use std::{
 
 /// The commands of the window (menu entries); the interface runs them by name.
 pub const ACTIONS: &[&str] = &[
-    "about", "new-tab", "new-window", "close-tab", "close-window", "copy", "paste", "next-tab", "previous-tab", "zoom-in",
-    "zoom-out", "zoom-reset", "page-up", "page-down", "scroll-top", "scroll-bottom", "window-actions",
-    "toggle-window-buttons", "previous-command", "next-command", "copy-last-output", "copy-last-command",
-    "find", "find-next", "find-previous", "show-in-files",
-    "tab-1", "tab-2", "tab-3", "tab-4", "tab-5", "tab-6", "tab-7", "tab-8", "tab-9", "edit-output",
-    "ask-lia", "integrate", "toggle-sidebar", "split-right", "split-down", "close-pane", "zoom-pane", "focus-left",
-    "focus-right", "focus-up", "focus-down", "resize-left", "resize-right", "resize-up", "resize-down", "context-menu",
-    "rename-pane", "resize-mode", "edit-scrollback", "next-agent", "next-workspace", "previous-workspace", "new-workspace", "commands", "new-worktree", "broadcast", "machines", "toggle-journal", "debug", "attention", "attention-clear",
+    "about",
+    "new-tab",
+    "new-window",
+    "close-tab",
+    "close-window",
+    "copy",
+    "paste",
+    "next-tab",
+    "previous-tab",
+    "zoom-in",
+    "zoom-out",
+    "zoom-reset",
+    "page-up",
+    "page-down",
+    "scroll-top",
+    "scroll-bottom",
+    "window-actions",
+    "toggle-window-buttons",
+    "previous-command",
+    "next-command",
+    "copy-last-output",
+    "copy-last-command",
+    "find",
+    "find-next",
+    "find-previous",
+    "show-in-files",
+    "tab-1",
+    "tab-2",
+    "tab-3",
+    "tab-4",
+    "tab-5",
+    "tab-6",
+    "tab-7",
+    "tab-8",
+    "tab-9",
+    "edit-output",
+    "ask-lia",
+    "integrate",
+    "toggle-sidebar",
+    "split-right",
+    "split-down",
+    "close-pane",
+    "zoom-pane",
+    "focus-left",
+    "focus-right",
+    "focus-up",
+    "focus-down",
+    "resize-left",
+    "resize-right",
+    "resize-up",
+    "resize-down",
+    "context-menu",
+    "rename-pane",
+    "resize-mode",
+    "edit-scrollback",
+    "next-agent",
+    "next-workspace",
+    "previous-workspace",
+    "new-workspace",
+    "commands",
+    "new-worktree",
+    "broadcast",
+    "machines",
+    "toggle-journal",
+    "debug",
+    "attention",
+    "attention-clear",
 ];
 
 fn dir() -> Option<PathBuf> {
@@ -38,7 +97,13 @@ fn answer(request: &str) -> (String, Option<String>) {
             [session, state, rest @ ..]
                 if session.parse::<u32>().is_ok() && crate::gui::agents::State::parse(state).is_some() && rest.len() <= 1 =>
             {
-                let agent: String = rest.first().unwrap_or(&"").chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).take(40).collect();
+                let agent: String = rest
+                    .first()
+                    .unwrap_or(&"")
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+                    .take(40)
+                    .collect();
                 ("{\"ok\":true}".into(), Some(format!("report\t{session}\t{}\t{agent}", state.trim().to_ascii_lowercase())))
             }
             _ => ("{\"ok\":false,\"error\":\"usage: report SESSION STATE [AGENT]\"}".into(), None),
@@ -171,7 +236,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
         _ => (None, args),
     };
     match rest {
-        [verb] if verb == "actions" => Ok(format!("[{}]", ACTIONS.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","))),
+        [verb] if verb == "actions" => {
+            Ok(format!("[{}]", ACTIONS.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(",")))
+        }
         [verb, name] if verb == "action" || verb == "command" || verb == "worktree" || verb == "machine" => {
             let sock = target(pid).ok_or("no fili-term window")?;
             let mut c = UnixStream::connect(sock).map_err(|e| e.to_string())?;

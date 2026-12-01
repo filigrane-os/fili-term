@@ -274,8 +274,14 @@ mod tests {
     #[test]
     fn writing_the_preset() {
         assert_eq!(with_keymap("", "mac"), "keymap = \"mac\"\n");
-        assert_eq!(with_keymap("font_size = 13\n[theme]\nx = 1\n", "tmux"), "font_size = 13\nkeymap = \"tmux\"\n\n[theme]\nx = 1\n");
-        assert_eq!(with_keymap("# c\nkeymap = \"mac\" # old\nfont_size = 1\n", "default"), "# c\nkeymap = \"default\"\nfont_size = 1\n");
+        assert_eq!(
+            with_keymap("font_size = 13\n[theme]\nx = 1\n", "tmux"),
+            "font_size = 13\nkeymap = \"tmux\"\n\n[theme]\nx = 1\n"
+        );
+        assert_eq!(
+            with_keymap("# c\nkeymap = \"mac\" # old\nfont_size = 1\n", "default"),
+            "# c\nkeymap = \"default\"\nfont_size = 1\n"
+        );
         assert_eq!(current(&with_keymap("[keys]\nfind = \"\"\n", "mac")), "mac");
     }
 }

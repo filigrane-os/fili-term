@@ -128,7 +128,15 @@ pub fn list_json(dir: &str) -> String {
     let q = |s: &str| super::terminal::json_string(s);
     let items: Vec<String> = list(dir)
         .iter()
-        .map(|w| format!("{{\"path\":{},\"branch\":{},\"head\":{},\"main\":{}}}", q(&w.path), q(w.branch.as_deref().unwrap_or("")), q(&w.head), w.main))
+        .map(|w| {
+            format!(
+                "{{\"path\":{},\"branch\":{},\"head\":{},\"main\":{}}}",
+                q(&w.path),
+                q(w.branch.as_deref().unwrap_or("")),
+                q(&w.head),
+                w.main
+            )
+        })
         .collect();
     format!("[{}]", items.join(","))
 }
@@ -138,8 +146,17 @@ mod tests {
     use super::*;
 
     fn sh(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null")
-            .stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success();
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
         assert!(ok, "git {args:?}");
     }
 
@@ -148,7 +165,10 @@ mod tests {
         let text = "worktree /w/repo\nHEAD 0123456789abcdef\nbranch refs/heads/main\n\nworktree /w/repo-feat\nHEAD fedcba9876543210\nbranch refs/heads/feature/x\n\nworktree /w/detached\nHEAD 1111111111111111\ndetached\n\nworktree /w/bare.git\nbare\n";
         let l = parse_porcelain(text);
         assert_eq!(l.len(), 3);
-        assert_eq!((l[0].path.as_str(), l[0].branch.as_deref(), l[0].main, l[0].head.as_str()), ("/w/repo", Some("main"), true, "01234567"));
+        assert_eq!(
+            (l[0].path.as_str(), l[0].branch.as_deref(), l[0].main, l[0].head.as_str()),
+            ("/w/repo", Some("main"), true, "01234567")
+        );
         assert_eq!((l[1].branch.as_deref(), l[1].main), (Some("feature/x"), false));
         assert_eq!(l[2].branch, None);
     }

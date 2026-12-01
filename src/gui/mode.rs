@@ -348,13 +348,7 @@ impl qobject::ModeClient {
             q(&terminal.to_string())
         );
         let mut l = QStringList::default();
-        for a in [
-            "env".to_string(),
-            format!("HERDR_SOCKET_PATH={}", self.socket.display()),
-            "sh".into(),
-            "-c".into(),
-            script,
-        ] {
+        for a in ["env".to_string(), format!("HERDR_SOCKET_PATH={}", self.socket.display()), "sh".into(), "-c".into(), script] {
             l.append(QString::from(&a));
         }
         l

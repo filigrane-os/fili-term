@@ -13,8 +13,20 @@ use std::{
 use super::theme::{Val, parse_sections};
 
 pub const DEFAULT_PROGRAMS: &[&str] = &[
-    "claude", "codex", "opencode", "gemini", "aider", "goose", "amp", "cursor-agent", "copilot", "crush", "qwen", "kimi",
-    "droid", "pi",
+    "claude",
+    "codex",
+    "opencode",
+    "gemini",
+    "aider",
+    "goose",
+    "amp",
+    "cursor-agent",
+    "copilot",
+    "crush",
+    "qwen",
+    "kimi",
+    "droid",
+    "pi",
 ];
 /// Interpreters an agent may run in (the agent is then a word of their command line)
 const RUNTIMES: &[&str] = &["node", "nodejs", "bun", "deno", "python", "python3", "uv", "uvx", "npx", "pnpm"];
@@ -213,8 +225,11 @@ impl Tracker {
             s
         } else {
             let output = self.last_output.is_some_and(|t| now.duration_since(t) < ACTIVE)
-                && self.output_since.is_some_and(|t| self.last_output.is_some_and(|l| l.duration_since(t) >= Duration::from_secs(1)));
-            let bell = self.last_bell.is_some_and(|b| self.last_output.is_none_or(|o| b >= o) && self.last_input.is_none_or(|i| b > i));
+                && self
+                    .output_since
+                    .is_some_and(|t| self.last_output.is_some_and(|l| l.duration_since(t) >= Duration::from_secs(1)));
+            let bell =
+                self.last_bell.is_some_and(|b| self.last_output.is_none_or(|o| b >= o) && self.last_input.is_none_or(|i| b > i));
             if bell {
                 State::Blocked
             } else if output {
@@ -246,7 +261,10 @@ mod tests {
     fn agents_by_name_or_in_an_interpreter() {
         let p = v(DEFAULT_PROGRAMS);
         assert_eq!(agent_of("claude", &v(&["claude"]), &p).as_deref(), Some("claude"));
-        assert_eq!(agent_of("node", &v(&["node", "/usr/lib/node_modules/@openai/codex/bin/codex.js", "--yolo"]), &p).as_deref(), Some("codex"));
+        assert_eq!(
+            agent_of("node", &v(&["node", "/usr/lib/node_modules/@openai/codex/bin/codex.js", "--yolo"]), &p).as_deref(),
+            Some("codex")
+        );
         assert_eq!(agent_of("python3", &v(&["python3", "-m", "x", "/home/u/.local/bin/aider"]), &p).as_deref(), Some("aider"));
         assert_eq!(agent_of("node", &v(&["node", "server.js"]), &p), None);
         assert_eq!(agent_of("zsh", &v(&["zsh"]), &p), None);

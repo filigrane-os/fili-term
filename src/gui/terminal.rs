@@ -16,8 +16,8 @@ use cxx_qt_lib::{
     QFontStyleStrategy, QPen, QPoint, QPointF, QRect, QRectF, QSize, QString, QStringList, QVariant,
 };
 
-use crate::proto::{self, Reader};
 use super::i18n::tr;
+use crate::proto::{self, Reader};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -768,6 +768,10 @@ pub struct TerminalViewRust {
     has_selection: bool,
     sel_a: Pos,
     sel_b: Pos,
+    // Block selection (Ctrl + drag): the columns between sel_a and sel_b on each line, not the text in between
+    sel_block: bool,
+    // Ctrl pressed on an address: opened on release if the pointer did not drag a block
+    press_url: Option<String>,
     last_mouse: Pos,
     in_font: HashMap<char, bool>,
     blocks_revision: i32,
@@ -836,6 +840,8 @@ impl Default for TerminalViewRust {
             preedit: String::new(),
             selecting: false,
             has_selection: false,
+            sel_block: false,
+            press_url: None,
             sel_a: Pos::default(),
             sel_b: Pos::default(),
             last_mouse: Pos { col: -1, line: -1 },
@@ -1073,7 +1079,8 @@ fn url_in(chars: &[(char, i32, i32)], i: usize) -> Option<(String, Vec<(i32, i32
         let t: String = chars[a..=b].iter().map(|c| c.0).collect();
         let count = |c: char| t.matches(c).count();
         let last = chars[b].0;
-        let trim = ".,;:!?".contains(last) || (last == ')' && count(')') > count('(')) || (last == ']' && count(']') > count('['));
+        let trim =
+            ".,;:!?".contains(last) || (last == ')' && count(')') > count('(')) || (last == ']' && count(']') > count('['));
         if !trim {
             break;
         }
@@ -1082,7 +1089,9 @@ fn url_in(chars: &[(char, i32, i32)], i: usize) -> Option<(String, Vec<(i32, i32
     let url: String = chars[a..=b].iter().map(|c| c.0).collect();
     let scheme_end = url.find("://");
     let ok = match scheme_end {
-        Some(n) => n > 0 && url.len() > n + 3 && ["http", "https", "ftp", "file"].contains(&url[..n].to_ascii_lowercase().as_str()),
+        Some(n) => {
+            n > 0 && url.len() > n + 3 && ["http", "https", "ftp", "file"].contains(&url[..n].to_ascii_lowercase().as_str())
+        }
         None => url.starts_with("www.") && url[4..].contains('.') && url.len() > 8,
     };
     if !ok {
@@ -1130,7 +1139,10 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
             out.push(v);
             i += 3;
         } else {
@@ -1323,8 +1335,9 @@ impl qobject::TerminalView {
             Message::Block(id, info) => {
                 let on_screen = self.shown_blocks.iter().any(|b| b.id == id);
                 let was_running = self.block_info.get(&id).is_some_and(|b| b.state == 1);
-                let finished = (was_running && info.state == 2)
-                    .then(|| (QString::from(&info.command), info.exit.unwrap_or(0), info.duration.unwrap_or(0).min(i32::MAX as u32) as i32));
+                let finished = (was_running && info.state == 2).then(|| {
+                    (QString::from(&info.command), info.exit.unwrap_or(0), info.duration.unwrap_or(0).min(i32::MAX as u32) as i32)
+                });
                 {
                     let mut r = self.as_mut().rust_mut();
                     r.block_info.insert(id, info);
@@ -1585,12 +1598,7 @@ impl qobject::TerminalView {
         if !self.has_selection {
             return false;
         }
-        let line = self.abs_line(row);
-        let (a, b) = ordered(self.sel_a, self.sel_b);
-        if line < a.line || line > b.line {
-            return false;
-        }
-        !(line == a.line && col < a.col || line == b.line && col > b.col)
+        selection_has(self.sel_a, self.sel_b, self.sel_block, col, self.abs_line(row))
     }
 
     /// Effective (fg, bg) of a cell
@@ -1607,7 +1615,9 @@ impl qobject::TerminalView {
         if self.in_selection(col as i32, line) {
             bg = self.pal.selection;
         }
-        if let Some(m) = self.found_rows.get(line as usize).and_then(|v| v.iter().find(|m| m.from <= col as i32 && col as i32 <= m.to)) {
+        if let Some(m) =
+            self.found_rows.get(line as usize).and_then(|v| v.iter().find(|m| m.from <= col as i32 && col as i32 <= m.to))
+        {
             if m.current {
                 (fg, bg) = (self.pal.bg, self.pal.cursor);
             } else {
@@ -1860,6 +1870,12 @@ impl qobject::TerminalView {
         if first < 0 || last >= self.rows as i32 {
             return None;
         }
+        if self.sel_block {
+            let (from, to) = (a.col.min(b.col), a.col.max(b.col));
+            let lines: Vec<String> =
+                (first..=last).map(|l| self.line_text(l, from, to).trim_end_matches(' ').to_string()).collect();
+            return Some(lines.join("\n"));
+        }
         let mut out = String::new();
         for line in first..=last {
             let from = if line == first { a.col } else { 0 };
@@ -1907,6 +1923,8 @@ impl qobject::TerminalView {
         proto::put_u16(&mut m, a.col as u16);
         proto::put_i32(&mut m, b.line - history);
         proto::put_u16(&mut m, b.col as u16);
+        // Block: the daemon cuts the same columns out of each line (an older daemon ignores the byte: the text in between)
+        m.push(self.sel_block as u8);
         self.send(proto::TEXT_LINES, &m);
     }
 
@@ -1980,6 +1998,19 @@ impl qobject::TerminalView {
         self.send(proto::INPUT, &out);
         true
     }
+}
+
+/// Whether a cell (column, line of the history) is in the selection from `a` to `b`: the text in between, or with `block`
+/// the same columns of each line (Ctrl + drag)
+fn selection_has(a: Pos, b: Pos, block: bool, col: i32, line: i32) -> bool {
+    let (a, b) = ordered(a, b);
+    if line < a.line || line > b.line {
+        return false;
+    }
+    if block {
+        return (a.col.min(b.col)..=a.col.max(b.col)).contains(&col);
+    }
+    !(line == a.line && col < a.col || line == b.line && col > b.col)
 }
 
 fn ordered(a: Pos, b: Pos) -> (Pos, Pos) {
@@ -2228,14 +2259,15 @@ impl qobject::TerminalView {
         let e = unsafe { &*event };
         self.as_mut().force_active_focus();
         let (pos, mods, button) = (e.position(), mods_of(e.modifiers()), e.button());
-        // Ctrl+click on an address opens it
-        if button == MouseButton::LeftButton && mods & key::CONTROL != 0 {
-            let c = self.cell_at(&pos);
-            if let Some((url, _)) = self.url_at(c) {
-                open_url(&url);
-                return;
-            }
+        // Ctrl+click on an address opens it (on release: a Ctrl + drag from it selects a block)
+        let ctrl = button == MouseButton::LeftButton && mods & key::CONTROL != 0;
+        let url = if ctrl { self.url_at(self.cell_at(&pos)).map(|(url, _)| url) } else { None };
+        // A program that reads the mouse gets the drag: the address opens at once, as before
+        if url.is_some() && self.mode & mode::MOUSE_MODE != 0 {
+            open_url(url.as_deref().unwrap_or_default());
+            return;
         }
+        self.as_mut().rust_mut().press_url = url;
         if button == MouseButton::RightButton && self.menu_first {
             let need = self.pass_mods as u32;
             if need == 0 || mods & need != need {
@@ -2259,6 +2291,7 @@ impl qobject::TerminalView {
                 r.sel_b = c;
                 r.selecting = true;
                 r.has_selection = false;
+                r.sel_block = ctrl;
             }
             if had {
                 self.mark_all();
@@ -2295,7 +2328,13 @@ impl qobject::TerminalView {
         }
         // Dragging past the top or bottom edge scrolls the history, faster the further out
         let (h, ch, pad) = (self.height(), self.ch.max(1) as f64, self.padding as f64);
-        let past = if pos.y() < pad { pad - pos.y() } else if pos.y() > h - pad { h - pad - pos.y() } else { 0.0 };
+        let past = if pos.y() < pad {
+            pad - pos.y()
+        } else if pos.y() > h - pad {
+            h - pad - pos.y()
+        } else {
+            0.0
+        };
         if past != 0.0 {
             let mut b = vec![0u8];
             proto::put_u32(&mut b, (past.signum() as i32 * (1 + (past.abs() / ch) as i32).min(8)) as u32);
@@ -2310,6 +2349,7 @@ impl qobject::TerminalView {
             let mut r = self.as_mut().rust_mut();
             r.sel_b = c;
             r.has_selection = true;
+            r.press_url = None;
         }
         self.mark_all();
     }
@@ -2322,6 +2362,11 @@ impl qobject::TerminalView {
             return;
         }
         if self.as_mut().report_mouse(mods_of(e.modifiers()), &e.position(), button_code(e.button()), false, false) {
+            return;
+        }
+        if let Some(url) = self.as_mut().rust_mut().press_url.take() {
+            self.as_mut().rust_mut().selecting = false;
+            open_url(&url);
             return;
         }
         if self.selecting && self.has_selection {
@@ -2362,6 +2407,7 @@ impl qobject::TerminalView {
             r.sel_a = Pos { col: a, line };
             r.sel_b = Pos { col: b, line };
             r.has_selection = true;
+            r.sel_block = false;
             r.selecting = false;
         }
         self.as_mut().take_selection(TextUse::Publish);
@@ -2470,7 +2516,8 @@ impl qobject::TerminalView {
     }
 
     fn context_json(&self) -> QString {
-        let mut ids: Vec<&u32> = self.block_info.iter().filter(|(_, b)| b.state != 0 && !b.command.is_empty()).map(|(id, _)| id).collect();
+        let mut ids: Vec<&u32> =
+            self.block_info.iter().filter(|(_, b)| b.state != 0 && !b.command.is_empty()).map(|(id, _)| id).collect();
         ids.sort_unstable();
         let blocks: Vec<String> = ids[ids.len().saturating_sub(20)..]
             .iter()
@@ -2733,7 +2780,6 @@ impl qobject::TerminalView {
         self.foreground_pid as i32
     }
 
-
     fn set_shown(mut self: Pin<&mut Self>, shown: bool) {
         if shown {
             // Full-size image back, painted whole, which also acknowledges the frame the daemon waits on
@@ -2755,8 +2801,24 @@ mod tests {
     }
 
     #[test]
+    fn a_block_selection_keeps_its_columns() {
+        use super::{Pos, selection_has};
+        let (a, b) = (Pos { col: 6, line: 2 }, Pos { col: 3, line: 4 });
+        // The text in between: the end of line 2, all of line 3, the start of line 4
+        assert!(selection_has(a, b, false, 30, 2) && selection_has(a, b, false, 0, 3) && !selection_has(a, b, false, 5, 4));
+        // A block: columns 3 to 6 of lines 2 to 4, whatever the corner the drag started from
+        for (c, line, inside) in [(3, 2, true), (6, 4, true), (2, 3, false), (7, 3, false), (4, 5, false), (4, 1, false)] {
+            assert_eq!(selection_has(a, b, true, c, line), inside, "column {c} line {line}");
+            assert_eq!(selection_has(b, a, true, c, line), inside);
+        }
+    }
+
+    #[test]
     fn dropped_files_become_quoted_paths() {
-        assert_eq!(super::paths_to_text("file:///home/a/b.txt\nfile:///home/a/my%20file%27s.png\n"), "/home/a/b.txt '/home/a/my file'\\''s.png' ");
+        assert_eq!(
+            super::paths_to_text("file:///home/a/b.txt\nfile:///home/a/my%20file%27s.png\n"),
+            "/home/a/b.txt '/home/a/my file'\\''s.png' "
+        );
         assert_eq!(super::paths_to_text("/tmp/x y"), "'/tmp/x y' ");
         assert_eq!(super::paths_to_text("\n"), "");
     }

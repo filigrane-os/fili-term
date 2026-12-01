@@ -26,8 +26,8 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 use crate::blocks::{self, Blocks, State};
 use crate::foreground::Foreground;
 use crate::proto::{self, Reader};
-use crate::search::{self, Search};
 use crate::pty_loop::{Msg, PtyLoop, PtySender};
+use crate::search::{self, Search};
 
 /// Lines of history kept per session.
 const SCROLLBACK: usize = 10_000;
@@ -464,8 +464,20 @@ fn read_input(
                     let last = term.last_column().0;
                     let at = |l: i32, c: usize| Point::new(Line(l.clamp(top, bottom)), Column(c.min(last)));
                     let (a, b) = (at(l0, c0), at(l1, c1));
-                    let text = term.bounds_to_string(a, b);
-                    text.trim_end_matches('\n').to_string()
+                    // A block (Ctrl + drag): the same columns of each line; the byte is absent from an older window
+                    if r.u8().unwrap_or(0) == 1 {
+                        let (from, to) = (a.column.min(b.column), a.column.max(b.column));
+                        (a.line.0..=b.line.0)
+                            .map(|l| {
+                                let t = term.bounds_to_string(Point::new(Line(l), from), Point::new(Line(l), to));
+                                t.trim_end_matches('\n').trim_end_matches(' ').to_string()
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    } else {
+                        let text = term.bounds_to_string(a, b);
+                        text.trim_end_matches('\n').to_string()
+                    }
                 };
                 let mut b = Vec::with_capacity(text.len() + 4);
                 proto::put_u32(&mut b, request);
