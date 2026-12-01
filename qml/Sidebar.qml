@@ -76,22 +76,26 @@ Rectangle {
                     Rectangle {
                         width: parent.width
                         height: FiliTheme.sideRowHeight + FiliTheme.space4
-                        color: head.containsMouse ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent"
+                        color: head.containsMouse ? FiliTheme.hoverFill : "transparent"
+                        // Title in tracked small capitals (fili-ui 0.9, FiliSidebarSection), the fold arrow on the right:
+                        // always while folded, under the pointer otherwise
                         Text {
-                            id: arrow
                             x: FiliTheme.margin / 2
-                            anchors { bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                            text: section.open ? "▾" : "▸"
-                            font.pixelSize: FiliTheme.sizeSmall
+                            anchors { right: arrow.visible ? arrow.left : choice.visible ? choice.left : add.visible ? add.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
+                            text: Aeroport.tr(section.modelData.title).toUpperCase()
+                            elide: Text.ElideRight
+                            font.family: FiliTheme.font
+                            font.pixelSize: FiliTheme.sizeLabel
+                            font.weight: FiliTheme.weightAccent
+                            font.letterSpacing: 1.4
                             color: FiliTheme.muted
                         }
                         Text {
-                            anchors { left: arrow.right; leftMargin: FiliTheme.space2; right: choice.visible ? choice.left : add.visible ? add.left : parent.right; rightMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
-                            text: Aeroport.tr(section.modelData.title)
-                            elide: Text.ElideRight
-                            font.family: FiliTheme.font
+                            id: arrow
+                            visible: head.containsMouse || !section.open
+                            anchors { right: choice.visible ? choice.left : add.visible ? add.left : parent.right; rightMargin: FiliTheme.space2 + 2; bottom: parent.bottom; bottomMargin: (FiliTheme.sideRowHeight - height) / 2 }
+                            text: section.open ? "▾" : "▸"
                             font.pixelSize: FiliTheme.sizeSmall
-                            font.weight: FiliTheme.weightAccent
                             color: FiliTheme.muted
                         }
                         MouseArea { id: head; anchors.fill: parent; hoverEnabled: true; onClicked: side.toggle(section.modelData.key) }
@@ -139,7 +143,7 @@ Rectangle {
                             readonly property int indent: (modelData.indent || 0) * FiliTheme.space4
                             width: section.width
                             height: heading ? FiliTheme.sideRowHeight - FiliTheme.space2 : FiliTheme.sideRowHeight
-                            color: heading ? "transparent" : modelData.active ? FiliTheme.surfaceHover : rowArea.containsMouse ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent"
+                            color: heading ? "transparent" : modelData.active ? (rowArea.containsMouse ? FiliTheme.selectionHover : FiliTheme.selection) : rowArea.containsMouse ? FiliTheme.hoverFill : "transparent"
                             // Status of the agents: a dot (hollow when idle); none when unknown
                             Rectangle {
                                 id: dot
