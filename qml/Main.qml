@@ -107,7 +107,13 @@ Window {
     minimumHeight: 200
     visible: true
     color: FiliTheme.background
-    title: view && view.title ? view.title : initialTitle !== "" ? initialTitle : "Aéroport"
+    // Window title (taskbar, switcher), from the current tab: the name given to the tab, the title the program set (nvim's
+    // file), the command running, else the folder; "Aéroport" only without a tab
+    title: {
+        const running = tab && view && tab.name === "" && tab.modeTab === "" && !view.title ? (view.blocksRevision, view.runningCommand()) : "";
+        const label = running !== "" ? running : tab ? tabTitle(tab) : "";
+        return label !== "" ? label : initialTitle !== "" ? initialTitle : "Aéroport";
+    }
 
     function tabTitle(t) {
         const v = t ? t.active : null;
