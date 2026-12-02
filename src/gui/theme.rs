@@ -242,7 +242,14 @@ pub fn window_layers(key: &str, global: &str, user: &str, args: &[String]) -> bo
         Some(Val::Str(v)) if v == "false" => Some(false),
         _ => None,
     };
-    flag.or_else(|| get(user)).or_else(|| get(global)).unwrap_or(true)
+    // --sober: a window that only runs a command (news, updates...) has neither header nor footer, unless a flag says so
+    let sober = key != "attention" && args.iter().any(|a| a == "--sober");
+    flag.or_else(|| if sober { Some(false) } else { None }).or_else(|| get(user)).or_else(|| get(global)).unwrap_or(true)
+}
+
+/// Whether the window is sober (`--sober`): no header, footer, sidebar or command journal, for a window that only runs one command
+pub fn is_sober(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--sober")
 }
 
 pub fn theme_json() -> String {
@@ -262,6 +269,10 @@ mod tests {
         assert!(window_layers("header", "[window]\nheader = false\n", "[window]\nheader = true\n", &none));
         assert!(window_layers("header", "[window]\nheader = false\n", "", &["--header".to_string()]));
         assert!(!window_layers("footer", "", "", &["--no-footer".to_string()]));
+        let sober = ["--sober".to_string()];
+        assert!(!window_layers("header", "", "", &sober) && !window_layers("footer", "", "", &sober));
+        assert!(window_layers("header", "", "", &["--sober".to_string(), "--header".to_string()]));
+        assert!(window_layers("attention", "", "", &sober));
         assert!(window_layers("footer", "[window]\nheader = false\n", "", &none));
     }
 

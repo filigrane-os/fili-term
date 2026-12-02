@@ -33,6 +33,10 @@ pub mod qobject {
         #[cxx_name = "windowPart"]
         fn window_part(self: &Aeroport, key: &QString) -> bool;
 
+        /// `--sober` was given: no header, footer, sidebar or command journal (a window that only runs one command)
+        #[qinvokable]
+        fn sober(self: &Aeroport) -> bool;
+
         /// A command of the fili-bar menu (`fili-term ctl action NAME`), for the active window
         #[qsignal]
         fn command(self: Pin<&mut Aeroport>, name: &QString);
@@ -433,6 +437,11 @@ impl qobject::Aeroport {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
         super::theme::window_layers(&key.to_string(), &read(super::theme::global_path()), &read(super::theme::path()), &args)
+    }
+
+    fn sober(&self) -> bool {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        super::theme::is_sober(&args)
     }
 
     fn keys_json(&self) -> QString {

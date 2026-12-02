@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.9.0
+
+- Sober mode, `--sober`: no header, footer, sidebar or command journal, only the terminal. For windows that only run one command (the news reports, updates) and are started by scripts: `fili-terminal --sober -e COMMAND`. `--header` / `--footer` given after it bring a part back; the footer still appears for an error or a notice.
+
 ## v3.8.1
 
 - The window title follows the current tab (the name given to it, the title the program set, such as nvim's file, the command running, else the folder) instead of a fixed "Aéroport", so the taskbar and the switcher tell the windows apart.
