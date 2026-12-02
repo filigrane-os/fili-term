@@ -702,7 +702,7 @@ Window {
     property bool syncing: false
     property string modeActive: ""
     // The sidebar of the mode, beside herdr's tabs (View > Show Sidebar hides it, for the window)
-    property bool sidebarWanted: Aeroport.uiGet("sidebar") !== "0"
+    property bool sidebarWanted: Aeroport.uiGet("sidebar") !== "0" && !Aeroport.sober()
     // The window's own sidebar (no mode): the workspaces and the agents, shown when there are two workspaces or an agent
     readonly property bool nativeSidebarShown: modeState === null && sidebarWanted && (nativeWorkspaces.length > 1 || nativeAgents.length > 0)
     readonly property bool sidebarShown: nativeSidebarShown || (modeState !== null && sidebarWanted && (!tab || tab.modeTab !== "" || !tabs.some(t => t.modeTab !== "")))
@@ -1620,7 +1620,7 @@ Window {
         Tab {
             anchors.fill: parent
             maker: termComponent
-            journal: win.journalOn
+            journal: win.journalOn && !Aeroport.sober()
             onUserFocused: v => win.paneFocused(v)
         }
     }
