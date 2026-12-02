@@ -45,7 +45,13 @@ pub fn run(name: &str) -> bool {
     if !ACTIONS.contains(&name) || !available() {
         return false;
     }
-    Command::new("niri").args(["msg", "action", name]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+    Command::new("niri")
+        .args(["msg", "action", name])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
 }
 
 // First numbers of the array that follows `"key":[` in niri's JSON (compact), for example `"window_size":[1431,567]`
@@ -67,7 +73,15 @@ pub fn state() -> String {
     if !available() {
         return String::new();
     }
-    let run = |args: &[&str]| Command::new("niri").args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let run = |args: &[&str]| {
+        Command::new("niri")
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    };
     let window = run(&["msg", "-j", "focused-window"]);
     let mut on = state_of(&window, &run(&["msg", "-j", "focused-output"]));
     if stacked(&window, &run(&["msg", "-j", "windows"])) {
@@ -92,7 +106,11 @@ fn state_of(window: &str, output: &str) -> Vec<&'static str> {
     }
     // The size that counts is the logical one (the "modes" of the output also have a width and a height)
     let logical = output.find("\"logical\"").map_or("", |i| &output[i..]);
-    let (Some(size), Some(out_w), Some(out_h)) = (numbers(window, "window_size", 2), number(logical, "width"), number(logical, "height")) else { return on };
+    let (Some(size), Some(out_w), Some(out_h)) =
+        (numbers(window, "window_size", 2), number(logical, "width"), number(logical, "height"))
+    else {
+        return on;
+    };
     if !floating {
         if size[0] >= out_w * 0.95 {
             on.push("maximize-column");
@@ -141,7 +159,8 @@ mod tests {
     // Every action the panel shows is on the list, and every listed action is in the panel
     #[test]
     fn the_panel_and_the_list_agree() {
-        let qml = std::fs::read_to_string(std::path::Path::new(env!("FILI_UI_THEME_QML")).with_file_name("FiliWindowPanel.qml")).unwrap();
+        let qml = std::fs::read_to_string(std::path::Path::new(env!("FILI_UI_THEME_QML")).with_file_name("FiliWindowPanel.qml"))
+            .unwrap();
         let used: Vec<&str> = qml.split("action: \"").skip(1).filter_map(|t| t.split('"').next()).collect();
         for u in &used {
             assert!(ACTIONS.contains(u), "{u} is shown but not allowed");

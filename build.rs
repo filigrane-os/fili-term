@@ -23,13 +23,7 @@ fn main() {
 
     CxxQtBuilder::new_qml_module(
         QmlModule::new("Fili.Term")
-            .qml_files([
-                "qml/App.qml",
-                "qml/Main.qml",
-                "qml/Sidebar.qml",
-                "qml/TextPrompt.qml",
-                "qml/Tab.qml",
-            ])
+            .qml_files(["qml/App.qml", "qml/Main.qml", "qml/Sidebar.qml", "qml/TextPrompt.qml", "qml/Tab.qml"])
             .depend("Fili.UI")
             .depend("QtQuick"),
     )

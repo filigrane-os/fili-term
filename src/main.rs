@@ -142,7 +142,10 @@ fn mode(args: &[String]) -> i32 {
             return 2;
         }
     }
-    if session.as_ref().is_some_and(|s| s.is_empty() || s.contains(['|', ',']) || s.chars().any(|c| c.is_whitespace() || c.is_control())) {
+    if session
+        .as_ref()
+        .is_some_and(|s| s.is_empty() || s.contains(['|', ',']) || s.chars().any(|c| c.is_whitespace() || c.is_control()))
+    {
         eprintln!("fili-term mode: not a session name");
         return 2;
     }
@@ -211,7 +214,13 @@ fn session_command(verb: &str, args: &[String]) -> Result<String, String> {
                 [n] => n.parse::<u32>().map_err(|_| format!("not a block number: {n}"))?,
                 _ => return Err("one block at a time".into()),
             };
-            b.push(if verb == "blocks" { 0 } else if all { 2 } else { 1 });
+            b.push(if verb == "blocks" {
+                0
+            } else if all {
+                2
+            } else {
+                1
+            });
             proto::put_u32(&mut b, block);
             proto::QUERY
         }
@@ -262,7 +271,8 @@ fn open(args: &[String]) -> i32 {
     // Request line for the window process: "open\t<attach>\t<cwd>\t<flags>\t<title>\t<argv…>" (tabs never appear in a cwd we accept)
     let clean = |t: &str| t.replace(['\t', '\n'], " ");
     let mode = (!mode.is_empty()).then(|| format!("mode={mode}"));
-    let flags: Vec<&str> = [hold.then_some("hold"), tab.then_some("tab"), plain.then_some("plain"), mode.as_deref()].into_iter().flatten().collect();
+    let flags: Vec<&str> =
+        [hold.then_some("hold"), tab.then_some("tab"), plain.then_some("plain"), mode.as_deref()].into_iter().flatten().collect();
     let mut request = format!("open\t{attach}\t{cwd}\t{}\t{}", flags.join(","), clean(&title));
     for a in &command {
         request.push('\t');

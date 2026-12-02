@@ -44,7 +44,7 @@ pub const QUERY: u8 = 32;
 pub const SEARCH: u8 = 33;
 /// Text between two cells of the history (a selection reaching past the screen): u32 request, i32 start line, u16 start
 /// column, i32 end line, u16 end column (lines as the grid numbers them: 0 the top of the screen, negative in the
-/// history). Answered by `BLOCK_TEXT`.
+/// history), then optionally u8 1 for a block selection (the same columns of each line). Answered by `BLOCK_TEXT`.
 pub const TEXT_LINES: u8 = 34;
 
 // Daemon → window
@@ -161,7 +161,9 @@ pub fn runtime_dir() -> std::path::PathBuf {
 pub fn incidents_on() -> bool {
     let home = std::env::var("HOME").unwrap_or_default();
     let config = std::env::var("XDG_CONFIG_HOME").unwrap_or_else(|_| format!("{home}/.config"));
-    incidents_setting(&std::fs::read_to_string(std::path::Path::new(&config).join("filigrane/fili-term.toml")).unwrap_or_default())
+    incidents_setting(
+        &std::fs::read_to_string(std::path::Path::new(&config).join("filigrane/fili-term.toml")).unwrap_or_default(),
+    )
 }
 
 fn incidents_setting(text: &str) -> bool {
@@ -170,7 +172,10 @@ fn incidents_setting(text: &str) -> bool {
         let line = line.trim();
         if line.starts_with('[') {
             inside = line == "[debug]";
-        } else if inside && let Some((key, value)) = line.split_once('=') && key.trim() == "incidents" {
+        } else if inside
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "incidents"
+        {
             return value.split('#').next().unwrap_or("").trim().trim_matches('"') != "off";
         }
     }

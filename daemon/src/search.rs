@@ -4,11 +4,11 @@
 
 use std::time::{Duration, Instant};
 
+use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Direction, Point};
-use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
-use alacritty_terminal::event::EventListener;
 use alacritty_terminal::term::Term;
+use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 
 /// Matches kept (a search for "e" in a long history stops here)
 const LIMIT: usize = 20_000;

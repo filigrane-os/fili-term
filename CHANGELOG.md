@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.8.0
+
+- Block selection: hold Ctrl and drag to select the same columns of each line (a column of `ps` or `ls -l`). A Ctrl+click
+  on an address still opens it (on release, unless the pointer dragged). Past the screen the daemon cuts the columns out
+  of the history; a daemon started before this version returns the text in between until it is restarted. fili-ui kit
+  v0.12.0.
+
 ## v3.7.0
 
 - fili-ui kit v0.9.1 (night ink look): the history search has the look of the kit's search field (30 high, a magnifier, no frame until it has the focus, tinted while a search is applied); sidebar headings in tracked small capitals with the fold arrow on the right; the current item on the neutral selection wash; lighter dividers.

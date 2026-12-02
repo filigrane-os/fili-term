@@ -251,19 +251,22 @@ impl Adapter {
             ("select", "agents") => ("agent.focus", json!({"target": id})),
             ("new", "workspaces") => ("workspace.create", json!({"focus": true})),
             ("rename", "workspaces") => ("workspace.rename", json!({"workspace_id": id, "label": label().ok_or("empty name")?})),
-            ("close", "workspaces") => ("workspace.close", json!({"workspace_id": id, "close_group": a["group"].as_bool().unwrap_or(false)})),
+            ("close", "workspaces") => {
+                ("workspace.close", json!({"workspace_id": id, "close_group": a["group"].as_bool().unwrap_or(false)}))
+            }
             // Worktrees of a workspace's repository: listed for the menu, a new one on a branch, one opened, one removed
             ("worktrees", _) => {
                 let r = req.call("worktree.list", json!({"workspace_id": id}))?;
                 self.ctx.reply(json!({"op": "worktrees", "id": id, "items": r["worktrees"]}).to_string());
                 return Ok(());
             }
-            ("new-worktree", _) => (
-                "worktree.create",
-                json!({"workspace_id": id, "branch": label().ok_or("empty branch name")?, "focus": true}),
-            ),
+            ("new-worktree", _) => {
+                ("worktree.create", json!({"workspace_id": id, "branch": label().ok_or("empty branch name")?, "focus": true}))
+            }
             ("open-worktree", _) => ("worktree.open", json!({"workspace_id": id, "path": a["path"], "focus": true})),
-            ("remove-worktree", _) => ("worktree.remove", json!({"workspace_id": id, "force": a["force"].as_bool().unwrap_or(false)})),
+            ("remove-worktree", _) => {
+                ("worktree.remove", json!({"workspace_id": id, "force": a["force"].as_bool().unwrap_or(false)}))
+            }
             ("rename", "panes") => ("pane.rename", json!({"pane_id": id, "label": label()})),
             ("close", "panes") => ("pane.close", json!({"pane_id": id})),
             ("split", _) => (
@@ -478,7 +481,9 @@ fn qt_binding(binding: &str, prefix: &str) -> Vec<(Option<u32>, String)> {
     };
     let Some(lead) = lead else { return Vec::new() };
     // An indexed range: the last part is "1..9"
-    if let Some((head, range)) = rest.rsplit_once('+').map(|(h, r)| (Some(h), r)).or(Some((None, rest))).filter(|(_, r)| r.contains("..")) {
+    if let Some((head, range)) =
+        rest.rsplit_once('+').map(|(h, r)| (Some(h), r)).or(Some((None, rest))).filter(|(_, r)| r.contains(".."))
+    {
         let (a, b) = range.split_once("..").unwrap_or(("", ""));
         let (Ok(a), Ok(b)) = (a.parse::<u32>(), b.parse::<u32>()) else { return Vec::new() };
         return (a..=b.min(9))
@@ -603,13 +608,16 @@ pub fn parse_machine_list(json: &str) -> Vec<Machine> {
         Value::Object(o) => o.values().find_map(|x| x.as_array().cloned()).unwrap_or_default(),
         _ => Vec::new(),
     };
-    let text = |e: &Value, keys: &[&str]| keys.iter().find_map(|k| e.get(*k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string));
+    let text = |e: &Value, keys: &[&str]| {
+        keys.iter().find_map(|k| e.get(*k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+    };
     list.iter()
         .filter(|e| e.get("enabled").and_then(Value::as_bool).unwrap_or(true))
         .filter_map(|e| {
             // A target may be nested ({"ssh": {"target": …}})
             let nested = e.get("ssh").filter(|s| s.is_object());
-            let ssh = text(e, &["ssh", "target", "ssh_target", "destination", "host"]).or_else(|| nested.and_then(|n| text(n, &["target", "destination", "host"])))?;
+            let ssh = text(e, &["ssh", "target", "ssh_target", "destination", "host"])
+                .or_else(|| nested.and_then(|n| text(n, &["target", "destination", "host"])))?;
             let session = text(e, &["session", "remote_session"]).or_else(|| nested.and_then(|n| text(n, &["session"])));
             let label = text(e, &["label", "name"]).unwrap_or_else(|| ssh.clone());
             valid_ssh_target(&ssh).then_some(Machine { label, ssh, session })
@@ -645,7 +653,12 @@ pub fn merge_machines(listed: Vec<Machine>, config: Vec<Machine>) -> Vec<Machine
 /// The machines as JSON for the QML: [{label, ssh, session}]
 pub fn machines_json(list: &[Machine]) -> String {
     let q = |s: &str| crate::gui::terminal::json_string(s);
-    let items: Vec<String> = list.iter().map(|m| format!("{{\"label\":{},\"ssh\":{},\"session\":{}}}", q(&m.label), q(&m.ssh), q(m.session.as_deref().unwrap_or("")))).collect();
+    let items: Vec<String> = list
+        .iter()
+        .map(|m| {
+            format!("{{\"label\":{},\"ssh\":{},\"session\":{}}}", q(&m.label), q(&m.ssh), q(m.session.as_deref().unwrap_or("")))
+        })
+        .collect();
     format!("[{}]", items.join(","))
 }
 
@@ -740,7 +753,13 @@ fn layout_tree(layout: &Value, items: &[Value]) -> Value {
     let item = |id: &str| items.iter().find(|i| i["id"] == id).cloned().unwrap_or_else(|| json!({"id": id}));
     // The region of a path: its rectangle cut by the splits above it
     fn build(
-        path: &str, x: f64, y: f64, w: f64, h: f64, splits: &HashMap<String, &Value>, rects: &[(&str, f64, f64)],
+        path: &str,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        splits: &HashMap<String, &Value>,
+        rects: &[(&str, f64, f64)],
         item: &dyn Fn(&str) -> Value,
     ) -> Value {
         if let Some(sp) = splits.get(path) {
@@ -749,10 +768,16 @@ fn layout_tree(layout: &Value, items: &[Value]) -> Value {
             let bools: Vec<bool> = path.chars().map(|c| c == '1').collect();
             let (a, b) = if dir == "right" {
                 let cut = w * ratio;
-                (build(&format!("{path}0"), x, y, cut, h, splits, rects, item), build(&format!("{path}1"), x + cut, y, w - cut, h, splits, rects, item))
+                (
+                    build(&format!("{path}0"), x, y, cut, h, splits, rects, item),
+                    build(&format!("{path}1"), x + cut, y, w - cut, h, splits, rects, item),
+                )
             } else {
                 let cut = h * ratio;
-                (build(&format!("{path}0"), x, y, w, cut, splits, rects, item), build(&format!("{path}1"), x, y + cut, w, h - cut, splits, rects, item))
+                (
+                    build(&format!("{path}0"), x, y, w, cut, splits, rects, item),
+                    build(&format!("{path}1"), x, y + cut, w, h - cut, splits, rects, item),
+                )
             };
             return json!({"dir": dir, "ratio": ratio, "path": bools, "a": a, "b": b});
         }
@@ -798,7 +823,6 @@ fn text(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
 
-
 /// Name of an agent: what herdr shows (display_agent), else the agent's program, its name, its title
 fn agent_label(a: &Value) -> String {
     text(&a["display_agent"])
@@ -810,7 +834,11 @@ fn agent_label(a: &Value) -> String {
 }
 
 /// (state JSON, status per agent, notices) from a `session.snapshot`
-fn state_of(snap: &Value, before: Option<&HashMap<String, String>>, title: &str) -> (String, HashMap<String, String>, Vec<String>) {
+fn state_of(
+    snap: &Value,
+    before: Option<&HashMap<String, String>>,
+    title: &str,
+) -> (String, HashMap<String, String>, Vec<String>) {
     let empty = Vec::new();
     let workspaces: Vec<&Value> = snap["workspaces"].as_array().unwrap_or(&empty).iter().collect();
     // In herdr's order (that of the snapshot): `number` is the order of creation, it stays when a tab or a workspace moves
@@ -818,7 +846,8 @@ fn state_of(snap: &Value, before: Option<&HashMap<String, String>>, title: &str)
     let ws_label: HashMap<&str, &str> =
         workspaces.iter().filter_map(|w| Some((w["workspace_id"].as_str()?, w["label"].as_str().unwrap_or("")))).collect();
 
-    let tabs: Vec<&Value> = snap["tabs"].as_array().unwrap_or(&empty).iter().filter(|t| t["workspace_id"] == focused_ws).collect();
+    let tabs: Vec<&Value> =
+        snap["tabs"].as_array().unwrap_or(&empty).iter().filter(|t| t["workspace_id"] == focused_ws).collect();
     let active_tab = workspaces
         .iter()
         .find(|w| w["workspace_id"] == focused_ws)
@@ -826,7 +855,8 @@ fn state_of(snap: &Value, before: Option<&HashMap<String, String>>, title: &str)
         .or_else(|| snap["focused_tab_id"].as_str())
         .unwrap_or("");
     // Panes of each tab (in the order of its layout) and the one focused in it: the tab of Aéroport shows that one
-    let panes: HashMap<&str, &Value> = snap["panes"].as_array().unwrap_or(&empty).iter().filter_map(|p| Some((p["pane_id"].as_str()?, p))).collect();
+    let panes: HashMap<&str, &Value> =
+        snap["panes"].as_array().unwrap_or(&empty).iter().filter_map(|p| Some((p["pane_id"].as_str()?, p))).collect();
     let layouts: HashMap<&str, &Value> =
         snap["layouts"].as_array().unwrap_or(&empty).iter().filter_map(|l| Some((l["tab_id"].as_str()?, l))).collect();
     let agent_names: HashMap<&str, String> = snap["agents"]
@@ -885,7 +915,9 @@ fn state_of(snap: &Value, before: Option<&HashMap<String, String>>, title: &str)
     let linked = |w: &Value| w["worktree"]["is_linked_worktree"].as_bool().unwrap_or(false);
     let mut ordered: Vec<&Value> = Vec::new();
     for w in &workspaces {
-        if ordered.iter().any(|o| std::ptr::eq(*o, *w)) || (linked(w) && workspaces.iter().any(|m| !linked(m) && repo(m) == repo(w))) {
+        if ordered.iter().any(|o| std::ptr::eq(*o, *w))
+            || (linked(w) && workspaces.iter().any(|m| !linked(m) && repo(m) == repo(w)))
+        {
             continue;
         }
         ordered.push(w);
@@ -908,7 +940,8 @@ fn state_of(snap: &Value, before: Option<&HashMap<String, String>>, title: &str)
         .collect();
 
     let mut agents: Vec<&Value> = snap["agents"].as_array().unwrap_or(&empty).iter().collect();
-    agents.sort_by_key(|a| (a["workspace_id"].as_str().unwrap_or("").to_string(), a["pane_id"].as_str().unwrap_or("").to_string()));
+    agents
+        .sort_by_key(|a| (a["workspace_id"].as_str().unwrap_or("").to_string(), a["pane_id"].as_str().unwrap_or("").to_string()));
     let focused_pane = snap["focused_pane_id"].as_str().unwrap_or("");
     let mut statuses = HashMap::new();
     let mut notices = Vec::new();
@@ -958,9 +991,18 @@ mod tests {
         let local = |p: &str| Some(Target::Local(p.into()));
         let home = env(&[("HOME", "/home/u")]);
         assert_eq!(target(&args(&["herdr"]), &home), local("/home/u/.config/herdr/herdr.sock"));
-        assert_eq!(target(&args(&["herdr", "--session", "work"]), &home), local("/home/u/.config/herdr/sessions/work/herdr.sock"));
-        assert_eq!(target(&args(&["herdr", "session", "attach", "x"]), &home), local("/home/u/.config/herdr/sessions/x/herdr.sock"));
-        assert_eq!(target(&args(&["herdr", "--remote", "host"]), &home), Some(Target::Remote { ssh: "host".into(), session: None }));
+        assert_eq!(
+            target(&args(&["herdr", "--session", "work"]), &home),
+            local("/home/u/.config/herdr/sessions/work/herdr.sock")
+        );
+        assert_eq!(
+            target(&args(&["herdr", "session", "attach", "x"]), &home),
+            local("/home/u/.config/herdr/sessions/x/herdr.sock")
+        );
+        assert_eq!(
+            target(&args(&["herdr", "--remote", "host"]), &home),
+            Some(Target::Remote { ssh: "host".into(), session: None })
+        );
         assert_eq!(
             target(&args(&["herdr", "--remote=me@box", "--session", "w"]), &home),
             Some(Target::Remote { ssh: "me@box".into(), session: Some("w".into()) })
@@ -1056,10 +1098,13 @@ mod tests {
 
     #[test]
     fn worktrees_stay_with_their_repository() {
-        let snap: Value = serde_json::from_str(r#"{"agents":[],"panes":[],"tabs":[],"layouts":[],"focused_workspace_id":"w1","workspaces":[
+        let snap: Value = serde_json::from_str(
+            r#"{"agents":[],"panes":[],"tabs":[],"layouts":[],"focused_workspace_id":"w1","workspaces":[
             {"workspace_id":"w1","number":1,"label":"api","worktree":{"repo_key":"r","is_linked_worktree":false}},
             {"workspace_id":"w2","number":2,"label":"web"},
-            {"workspace_id":"w3","number":3,"label":"api-fix","worktree":{"repo_key":"r","is_linked_worktree":true}}]}"#).unwrap();
+            {"workspace_id":"w3","number":3,"label":"api-fix","worktree":{"repo_key":"r","is_linked_worktree":true}}]}"#,
+        )
+        .unwrap();
         let (state, _, _) = state_of(&snap, None, "herdr");
         let s: Value = serde_json::from_str(&state).unwrap();
         let items = s["sections"][0]["items"].as_array().unwrap();

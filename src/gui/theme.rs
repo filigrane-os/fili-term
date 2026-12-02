@@ -50,7 +50,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("warning", Kind::Color),
     ("danger", Kind::Color),
     ("success", Kind::Color),
-    ("accent", Kind::Color), // optional: without a value, the accent follows fili-theme
+    ("accent", Kind::Color),        // optional: without a value, the accent follows fili-theme
     ("accent_bright", Kind::Color), // optional
     ("font", Kind::Str),
     ("mono", Kind::Str),
@@ -88,13 +88,7 @@ const DEFAULT_THEME: &str = include_str!("../../theme.toml");
 fn parse_value(v: &str) -> Val {
     let v = v.trim();
     if let Some(inner) = v.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
-        Val::List(
-            inner
-                .split(',')
-                .map(|x| x.trim().trim_matches('"').trim().to_string())
-                .filter(|x| !x.is_empty())
-                .collect(),
-        )
+        Val::List(inner.split(',').map(|x| x.trim().trim_matches('"').trim().to_string()).filter(|x| !x.is_empty()).collect())
     } else {
         Val::Str(v.trim_matches('"').trim().to_string())
     }
@@ -108,17 +102,14 @@ pub(super) fn parse_sections(text: &str) -> Sections {
         if let Some(name) = line.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
             section = name.trim().to_string();
         } else if let Some((k, v)) = line.split_once('=') {
-            out.entry(section.clone())
-                .or_default()
-                .insert(k.trim().to_string(), parse_value(v));
+            out.entry(section.clone()).or_default().insert(k.trim().to_string(), parse_value(v));
         }
     }
     out
 }
 
 fn valid_color(s: &str) -> bool {
-    s.strip_prefix('#')
-        .is_some_and(|h| matches!(h.len(), 3 | 6 | 8) && h.chars().all(|c| c.is_ascii_hexdigit()))
+    s.strip_prefix('#').is_some_and(|h| matches!(h.len(), 3 | 6 | 8) && h.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 fn valid(kind: Kind, s: &str) -> bool {
@@ -171,10 +162,7 @@ pub fn theme_json_layers(global: &str, user: &str) -> String {
     let global = parse_sections(global);
     let user = parse_sections(user);
     // A value as JSON when it is valid for its kind
-    let get = |sections: &Sections, name: &str, key: &str, kind: Kind| match sections
-        .get(name)
-        .and_then(|s| s.get(key))
-    {
+    let get = |sections: &Sections, name: &str, key: &str, kind: Kind| match sections.get(name).and_then(|s| s.get(key)) {
         Some(Val::Str(v)) if valid(kind, v) => Some(if kind == Kind::Int { v.clone() } else { json_str(v) }),
         Some(Val::List(l)) if kind == Kind::Palette && l.len() == 16 && l.iter().all(|c| valid_color(c)) => {
             Some(format!("[{}]", l.iter().map(|c| json_str(c)).collect::<Vec<_>>().join(",")))
@@ -214,13 +202,7 @@ pub fn theme_json_layers(global: &str, user: &str) -> String {
     let accents = accents_from(&[&defaults, &global, &user]);
     let list: Vec<String> = accents
         .iter()
-        .map(|(n, l)| {
-            format!(
-                "{}:[{}]",
-                json_str(n),
-                l.iter().map(|c| json_str(c)).collect::<Vec<_>>().join(",")
-            )
-        })
+        .map(|(n, l)| format!("{}:[{}]", json_str(n), l.iter().map(|c| json_str(c)).collect::<Vec<_>>().join(",")))
         .collect();
     out.push_str(&format!(",\"accents\":{{{}}}}}", list.join(",")));
     out
@@ -230,9 +212,7 @@ fn config_dir() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
-        });
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
     base.join("filigrane")
 }
 
@@ -248,7 +228,15 @@ pub fn global_path() -> PathBuf {
 /// theme.toml (written by `fili-theme header|footer on|off`); shown when none says otherwise
 pub fn window_layers(key: &str, global: &str, user: &str, args: &[String]) -> bool {
     let (on, off) = (format!("--{key}"), format!("--no-{key}"));
-    let flag = args.iter().rev().find_map(|a| if *a == off { Some(false) } else if *a == on { Some(true) } else { None });
+    let flag = args.iter().rev().find_map(|a| {
+        if *a == off {
+            Some(false)
+        } else if *a == on {
+            Some(true)
+        } else {
+            None
+        }
+    });
     let get = |text: &str| match parse_sections(text).get("window").and_then(|s| s.get(key)) {
         Some(Val::Str(v)) if v == "true" => Some(true),
         Some(Val::Str(v)) if v == "false" => Some(false),

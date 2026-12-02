@@ -285,7 +285,10 @@ impl cxx_qt::Initialize for qobject::Aeroport {
             let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
             // SAFETY: plain inotify calls on a descriptor owned by this thread
             let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-            if fd < 0 || unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE) } < 0 {
+            if fd < 0
+                || unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE) }
+                    < 0
+            {
                 return;
             }
             let mut buf = [0u8; 4096];
@@ -393,7 +396,8 @@ impl qobject::Aeroport {
         write_context(&view.to_string(), block);
         let tr = super::i18n::tr;
         let command: String = command.to_string().split_whitespace().collect::<Vec<_>>().join(" ");
-        let command: String = if command.chars().count() > 120 { command.chars().take(120).collect::<String>() + "…" } else { command };
+        let command: String =
+            if command.chars().count() > 120 { command.chars().take(120).collect::<String>() + "…" } else { command };
         let question = if failed {
             tr("Why did `%1` fail in my terminal (Aéroport, block %2)? Help me fix it.")
         } else {
@@ -437,12 +441,8 @@ impl qobject::Aeroport {
 
     fn tx_state(&self) -> QString {
         let root = state_dir().join("tx");
-        let newest = std::fs::read_dir(&root)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.path().is_dir())
-            .max_by_key(|e| e.file_name());
+        let newest =
+            std::fs::read_dir(&root).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).max_by_key(|e| e.file_name());
         let Some(dir) = newest else { return QString::default() };
         let path = dir.path();
         let read = |f: &str| std::fs::read_to_string(path.join(f)).unwrap_or_default();
@@ -625,7 +625,12 @@ impl qobject::Aeroport {
             let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
             if crate::proto::write_msg(&mut s, crate::proto::LIST, &[]).is_ok() {
                 if let Ok((_, text)) = crate::proto::read_msg(&mut s) {
-                    ids = String::from_utf8_lossy(&text).lines().filter_map(|l| l.split('\t').next()).filter(|i| i.parse::<u32>().is_ok()).map(String::from).collect();
+                    ids = String::from_utf8_lossy(&text)
+                        .lines()
+                        .filter_map(|l| l.split('\t').next())
+                        .filter(|i| i.parse::<u32>().is_ok())
+                        .map(String::from)
+                        .collect();
                 }
             }
         }
@@ -734,7 +739,10 @@ mod project_tests {
         assert_eq!(expand_dir_of("~", &home), s(&std::fs::canonicalize(&home).unwrap()));
         assert_eq!(expand_dir_of("~/missing", &home), "");
         assert_eq!(expand_dir_of("relative", &home), "");
-        assert_eq!(expand_dir_of(&format!("{}/../plain/", s(&base.join("repo"))), &home), s(&std::fs::canonicalize(base.join("plain")).unwrap()));
+        assert_eq!(
+            expand_dir_of(&format!("{}/../plain/", s(&base.join("repo"))), &home),
+            s(&std::fs::canonicalize(base.join("plain")).unwrap())
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }

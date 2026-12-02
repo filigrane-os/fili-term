@@ -4,8 +4,8 @@
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
@@ -34,7 +34,17 @@ pub mod qobject {
         /// Open a window on a session (attach > 0) or on a new one (cwd, command)
         #[qsignal]
         #[cxx_name = "openRequested"]
-        fn open_requested(self: Pin<&mut Instance>, attach: i32, cwd: QString, hold: bool, tab: bool, title: QString, command: QStringList, mode: QString, plain: bool);
+        fn open_requested(
+            self: Pin<&mut Instance>,
+            attach: i32,
+            cwd: QString,
+            hold: bool,
+            tab: bool,
+            title: QString,
+            command: QStringList,
+            mode: QString,
+            plain: bool,
+        );
 
         /// Called by Main.qml once loaded: opens the first window and starts listening
         #[qinvokable]
@@ -89,7 +99,11 @@ impl qobject::Instance {
         if !STANDALONE.load(Ordering::Relaxed) {
             let _ = std::fs::remove_file(&path);
         }
-        match if STANDALONE.load(Ordering::Relaxed) { Err(std::io::Error::other("standalone")) } else { UnixListener::bind(&path) } {
+        match if STANDALONE.load(Ordering::Relaxed) {
+            Err(std::io::Error::other("standalone"))
+        } else {
+            UnixListener::bind(&path)
+        } {
             Ok(listener) => {
                 let thread = self.qt_thread();
                 std::thread::spawn(move || {
@@ -117,6 +131,15 @@ impl qobject::Instance {
 
     fn new_window(self: Pin<&mut Self>, cwd: &QString) {
         let cwd = if cwd.is_empty() { std::env::var("HOME").unwrap_or_default() } else { cwd.to_string() };
-        self.open_requested(0, QString::from(&cwd), false, false, QString::default(), QStringList::default(), QString::default(), false);
+        self.open_requested(
+            0,
+            QString::from(&cwd),
+            false,
+            false,
+            QString::default(),
+            QStringList::default(),
+            QString::default(),
+            false,
+        );
     }
 }

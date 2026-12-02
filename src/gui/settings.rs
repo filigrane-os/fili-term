@@ -4,7 +4,8 @@
 use super::theme::{Val, parse_sections};
 
 /// (key, default, smallest, largest)
-const NUMBERS: &[(&str, i64, i64, i64)] = &[("font_size", 12, 6, 48), ("padding", 10, 0, 64), ("line_spacing", 0, 0, 24), ("notify_after", 10, 0, 86400)];
+const NUMBERS: &[(&str, i64, i64, i64)] =
+    &[("font_size", 12, 6, 48), ("padding", 10, 0, 64), ("line_spacing", 0, 0, 24), ("notify_after", 10, 0, 86400)];
 const SWITCHES: &[(&str, bool)] = &[("window_buttons", true), ("journal", false)];
 /// What a plain `fili-term` does when no window is open: bring back the windows of the last run
 pub const RESTORE: &[&str] = &["always", "never"];
@@ -173,10 +174,14 @@ pub fn commands_from(text: &str) -> Vec<Command> {
             if command.is_empty() || !COMMAND_KINDS.contains(&kind.as_str()) {
                 return None;
             }
-            let name = t.get("name").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| {
-                command.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string()
-            });
-            let keys = t.get("key").map(|k| k.split('|').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+            let name =
+                t.get("name").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| {
+                    command.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string()
+                });
+            let keys = t
+                .get("key")
+                .map(|k| k.split('|').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                .unwrap_or_default();
             let size = |k: &str| t.get(k).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "80%".into());
             Some(Command { keys, name, kind, command, width: size("width"), height: size("height") })
         })
@@ -217,9 +222,22 @@ mod tests {
         let text = "font_size = 13\n\n[[commands]]\nkey = \"Ctrl+Alt+G | Ctrl+Alt+L\"\nname = \"Lazygit\"\ntype = \"popup\"\ncommand = \"lazygit\"  # git\nwidth = \"90%\"\nheight = 40\n\n[[commands]]\ncommand = 'cargo test -- --nocapture'\ntype = \"pane\"\n\n[[commands]]\ncommand = \"echo \\\"hi\\\" # not a comment\"\ntype = \"shell\"\n\n[[commands]]\ncommand = \"x\"\ntype = \"window\"\n\n[[commands]]\nname = \"No command\"\n\n[keys]\nfind = \"\"\n";
         let c = commands_from(text);
         assert_eq!(c.len(), 3);
-        assert_eq!(c[0], Command { keys: vec!["Ctrl+Alt+G".into(), "Ctrl+Alt+L".into()], name: "Lazygit".into(), kind: "popup".into(), command: "lazygit".into(), width: "90%".into(), height: "40".into() });
+        assert_eq!(
+            c[0],
+            Command {
+                keys: vec!["Ctrl+Alt+G".into(), "Ctrl+Alt+L".into()],
+                name: "Lazygit".into(),
+                kind: "popup".into(),
+                command: "lazygit".into(),
+                width: "90%".into(),
+                height: "40".into()
+            }
+        );
         // Name from the command, popup size and type by default
-        assert_eq!((c[1].name.as_str(), c[1].kind.as_str(), c[1].width.as_str(), c[1].command.as_str()), ("cargo", "pane", "80%", "cargo test -- --nocapture"));
+        assert_eq!(
+            (c[1].name.as_str(), c[1].kind.as_str(), c[1].width.as_str(), c[1].command.as_str()),
+            ("cargo", "pane", "80%", "cargo test -- --nocapture")
+        );
         assert_eq!(c[2].command, "echo \"hi\" # not a comment");
         assert!(commands_json_from(text).starts_with("[{\"keys\":[\"Ctrl+Alt+G\",\"Ctrl+Alt+L\"],\"name\":\"Lazygit\""));
         assert_eq!(commands_json_from(""), "[]");
@@ -229,7 +247,10 @@ mod tests {
 
     #[test]
     fn defaults() {
-        assert_eq!(json_from(""), "{\"font_size\":12,\"padding\":10,\"line_spacing\":0,\"notify_after\":10,\"window_buttons\":true,\"journal\":false,\"restore\":\"always\",\"modes\":{\"herdr\":\"auto\"}}");
+        assert_eq!(
+            json_from(""),
+            "{\"font_size\":12,\"padding\":10,\"line_spacing\":0,\"notify_after\":10,\"window_buttons\":true,\"journal\":false,\"restore\":\"always\",\"modes\":{\"herdr\":\"auto\"}}"
+        );
     }
 
     #[test]
@@ -242,7 +263,10 @@ mod tests {
     #[test]
     fn top_keys_only_and_valid_values() {
         let text = "font_size = 14 # bigger\npadding = 999\nwindow_buttons = false\n[theme]\nfont_size = 30\n";
-        assert_eq!(json_from(text), "{\"font_size\":14,\"padding\":10,\"line_spacing\":0,\"notify_after\":10,\"window_buttons\":false,\"journal\":false,\"restore\":\"always\",\"modes\":{\"herdr\":\"auto\"}}");
+        assert_eq!(
+            json_from(text),
+            "{\"font_size\":14,\"padding\":10,\"line_spacing\":0,\"notify_after\":10,\"window_buttons\":false,\"journal\":false,\"restore\":\"always\",\"modes\":{\"herdr\":\"auto\"}}"
+        );
     }
 
     #[test]

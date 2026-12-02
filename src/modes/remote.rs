@@ -131,7 +131,10 @@ fn run(ssh: &str, session: Option<&str>, dir: &Path, stop: &AtomicBool, child: &
             if stop.load(Ordering::SeqCst) {
                 return;
             }
-            let ended = child.lock().ok().map(|mut s| s.as_mut().map(|c| c.try_wait().map(|r| r.is_some()).unwrap_or(true)).unwrap_or(true));
+            let ended = child
+                .lock()
+                .ok()
+                .map(|mut s| s.as_mut().map(|c| c.try_wait().map(|r| r.is_some()).unwrap_or(true)).unwrap_or(true));
             if ended != Some(false) {
                 break;
             }
@@ -152,7 +155,8 @@ fn run(ssh: &str, session: Option<&str>, dir: &Path, stop: &AtomicBool, child: &
 }
 
 /// SSH without a prompt, quick to give up, watching the link
-const OPTIONS: &[&str] = &["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"];
+const OPTIONS: &[&str] =
+    &["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"];
 
 /// herdr on the other machine: the one its shell finds, else where `herdr --remote` installs it
 fn herdr_call(session: Option<&str>) -> String {

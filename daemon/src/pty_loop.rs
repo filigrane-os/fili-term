@@ -73,10 +73,24 @@ struct State {
 
 impl<U: EventListener + Send + 'static> PtyLoop<U> {
     pub fn new(
-        terminal: Arc<FairMutex<Term<U>>>, blocks: Arc<Mutex<Blocks>>, events: U, pty: tty::Pty, primary_screen: bool,
+        terminal: Arc<FairMutex<Term<U>>>,
+        blocks: Arc<Mutex<Blocks>>,
+        events: U,
+        pty: tty::Pty,
+        primary_screen: bool,
     ) -> io::Result<Self> {
         let (tx, rx) = mpsc::channel();
-        Ok(Self { poll: Poller::new()?.into(), pty, rx, peeked: None, tx, terminal, blocks, events, drop_alt_screen: primary_screen })
+        Ok(Self {
+            poll: Poller::new()?.into(),
+            pty,
+            rx,
+            peeked: None,
+            tx,
+            terminal,
+            blocks,
+            events,
+            drop_alt_screen: primary_screen,
+        })
     }
 
     pub fn channel(&self) -> PtySender {

@@ -3,11 +3,11 @@
 #[path = "../../src/proto.rs"]
 mod proto;
 // The window uses the rest of it (the panel reads the buffer)
+mod blocks;
+mod foreground;
 #[allow(dead_code)]
 #[path = "../../src/logs.rs"]
 mod logs;
-mod blocks;
-mod foreground;
 mod pty_loop;
 mod search;
 mod session;
