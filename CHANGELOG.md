@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.8.1
+
+- The window title follows the current tab (the name given to it, the title the program set, such as nvim's file, the command running, else the folder) instead of a fixed "Aéroport", so the taskbar and the switcher tell the windows apart.
+
 ## v3.8.0
 
 - Block selection: hold Ctrl and drag to select the same columns of each line (a column of `ps` or `ls -l`). A Ctrl+click
