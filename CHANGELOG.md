@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.7.1
+
+- The window title follows the current tab (the name given to it, the title the program set, such as nvim's file, the command running, else the folder) instead of a fixed "Aéroport", so the taskbar and the switcher tell the windows apart.
+
 ## v3.7.0
 
 - fili-ui kit v0.9.1 (night ink look): the history search has the look of the kit's search field (30 high, a magnifier, no frame until it has the focus, tinted while a search is applied); sidebar headings in tracked small capitals with the fold arrow on the right; the current item on the neutral selection wash; lighter dividers.
