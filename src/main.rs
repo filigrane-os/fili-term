@@ -16,7 +16,7 @@ use std::os::unix::net::UnixStream;
 
 fn usage() -> i32 {
     eprintln!(
-        "usage: fili-term [--new] [--app-id ID] [-T TITLE] [--hold] [--tab] [--no-header] [--no-footer] [-e COMMAND [ARGS…]] [--attach ID]\n       fili-term list\n       \
+        "usage: fili-term [--new] [--app-id ID] [-T TITLE] [--hold] [--tab] [--no-header] [--no-footer] [--sober] [-e COMMAND [ARGS…]] [--attach ID]\n       fili-term list\n       \
          fili-term blocks [--session ID]                 commands of a session (JSON)\n       \
          fili-term output [--session ID] [--all] [BLOCK] output of a command (default: the last one)\n       \
          fili-term send [--session ID] TEXT              types TEXT at the prompt, without Enter\n       \
@@ -252,7 +252,7 @@ fn open(args: &[String]) -> i32 {
             }
             "--attach" => attach = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--hold" => hold = true,
-            "--header" | "--no-header" | "--footer" | "--no-footer" | "--attention" | "--no-attention" => {}
+            "--sober" | "--header" | "--no-header" | "--footer" | "--no-footer" | "--attention" | "--no-attention" => {}
             "--tab" => tab = true,
             "--mode" => mode = it.next().cloned().unwrap_or_default().replace([',', '\t'], ""),
             "-T" | "--title" => title = it.next().cloned().unwrap_or_default(),
