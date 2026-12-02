@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 
+use crate::proto::unescape_field;
+
 /// A window with its own app-id (`--app-id`): this process does not listen for other requests
 pub static STANDALONE: AtomicBool = AtomicBool::new(false);
 
@@ -68,22 +70,22 @@ pub struct InstanceRust {
 }
 
 impl qobject::Instance {
-    /// "open\t<attach id>\t<cwd>\t<flags>\t<title>\t<argv…>", flags: hold, tab, plain, mode=KIND
+    /// "open\t<attach id>\t<cwd>\t<flags>\t<title>\t<argv…>" (fields escaped, proto::escape_field), flags: hold, tab, plain, mode=KIND
     fn handle(self: Pin<&mut Self>, request: &str) {
         let mut parts = request.split('\t');
         if parts.next() != Some("open") {
             return;
         }
         let attach = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let cwd = QString::from(parts.next().unwrap_or(""));
+        let cwd = QString::from(&unescape_field(parts.next().unwrap_or("")));
         let flags = parts.next().unwrap_or("");
         let (hold, tab) = (flags.split(',').any(|f| f == "hold"), flags.split(',').any(|f| f == "tab"));
         // Integrated mode of the tab (`fili-term mode herdr`)
         let mode = QString::from(flags.split(',').find_map(|f| f.strip_prefix("mode=")).unwrap_or(""));
-        let title = QString::from(parts.next().unwrap_or(""));
+        let title = QString::from(&unescape_field(parts.next().unwrap_or("")));
         let mut command = QStringList::default();
         for a in parts {
-            command.append(QString::from(a));
+            command.append(QString::from(&unescape_field(a)));
         }
         // A bare `fili-term` (no argument): the windows of the last run come back when none is open
         let plain = flags.split(',').any(|f| f == "plain");
