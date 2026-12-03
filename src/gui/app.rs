@@ -47,7 +47,7 @@ pub mod qobject {
         #[cxx_name = "worktreeDone"]
         fn worktree_done(self: Pin<&mut Aeroport>, token: &QString, op: &QString, json: &QString);
 
-        /// Merged theme (defaults of theme.toml, theme.toml of Filigrane, fili-term.toml), as JSON
+        /// Merged theme (kit reader: theme in use, theme.toml of Filigrane, fili-term.toml), as JSON
         #[qinvokable]
         #[cxx_name = "themeJson"]
         fn theme_json(self: &Aeroport) -> QString;

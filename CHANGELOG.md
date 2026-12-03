@@ -1,5 +1,10 @@
 # Changelog
 
+## v3.10.0
+
+- Named themes (`fili-theme use`, Settings > Appearance) now apply to Aéroport: the theme is read by the shared reader of the fili-ui kit.
+- fili-ui kit v0.18.0.
+
 ## v3.9.0
 
 - Sober mode, `--sober`: no header, footer, sidebar or command journal, only the terminal. For windows that only run one command (the news reports, updates) and are started by scripts: `fili-terminal --sober -e COMMAND`. `--header` / `--footer` given after it bring a part back; the footer still appears for an error or a notice.
