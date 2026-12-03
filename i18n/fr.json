@@ -207,5 +207,7 @@
  "Ask Lia": "Demander à Lia",
  "Open file": "Ouvrir le fichier",
  "Lia was asked to look at it": "Lia a été prévenu",
- "Could not record the problem": "Impossible d'enregistrer le problème"
+ "Could not record the problem": "Impossible d'enregistrer le problème",
+  "Fold the sidebar to icons": "Réduire la barre latérale en icônes",
+  "Show the sidebar": "Afficher la barre latérale"
 }
