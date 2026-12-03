@@ -182,13 +182,47 @@ fn incidents_setting(text: &str) -> bool {
     true
 }
 
+/// One field of the request line sent to the window process (tab separated, one line): tabs, newlines and
+/// backslashes are escaped, so that an argument of `-e` (a multi-line script) arrives as it was given.
+pub fn escape_field(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r")
+}
+
+pub fn unescape_field(field: &str) -> String {
+    let mut out = String::with_capacity(field.len());
+    let mut chars = field.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('t') => out.push('\t'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
 pub fn daemon_socket() -> std::path::PathBuf {
     runtime_dir().join("daemon.sock")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::incidents_setting;
+    use super::{escape_field, incidents_setting, unescape_field};
+
+    #[test]
+    fn a_request_field_comes_back_as_it_was_given() {
+        for text in ["", "plain", "a=1\nb=2;\r\n\tc", "printf 'x\\n' \\", "été\\t"] {
+            let field = escape_field(text);
+            assert!(!field.contains(['\t', '\n', '\r']), "{field:?}");
+            assert_eq!(unescape_field(&field), text);
+        }
+    }
 
     #[test]
     fn incidents_are_on_unless_the_debug_section_turns_them_off() {

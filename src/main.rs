@@ -268,15 +268,14 @@ fn open(args: &[String]) -> i32 {
         return 1;
     }
     let cwd = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    // Request line for the window process: "open\t<attach>\t<cwd>\t<flags>\t<title>\t<argv…>" (tabs never appear in a cwd we accept)
-    let clean = |t: &str| t.replace(['\t', '\n'], " ");
+    // Request line for the window process: "open\t<attach>\t<cwd>\t<flags>\t<title>\t<argv…>" (each field escaped)
     let mode = (!mode.is_empty()).then(|| format!("mode={mode}"));
     let flags: Vec<&str> =
         [hold.then_some("hold"), tab.then_some("tab"), plain.then_some("plain"), mode.as_deref()].into_iter().flatten().collect();
-    let mut request = format!("open\t{attach}\t{cwd}\t{}\t{}", flags.join(","), clean(&title));
+    let mut request = format!("open\t{attach}\t{}\t{}\t{}", proto::escape_field(&cwd), flags.join(","), proto::escape_field(&title));
     for a in &command {
         request.push('\t');
-        request.push_str(&clean(a));
+        request.push_str(&proto::escape_field(a));
     }
     // A window process already running opens the window itself; a window with its own app-id needs a process of its own
     // (Qt sets one app-id per process)
