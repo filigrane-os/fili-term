@@ -14,25 +14,59 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops the run of the previous one
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.image.outputs.ref }}
+      tag: ${{ steps.image.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Builder image (made when its Dockerfile changes, and once a week)
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(date -u +%G%V)-$(sha256sum .github/builder/Dockerfile | cut -c1-12)"
+          ref="ghcr.io/${GITHUB_REPOSITORY}-builder:$tag"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if ! docker manifest inspect "$ref" >/dev/null 2>&1; then
+            docker build --pull -t "$ref" .github/builder
+            docker push "$ref"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
-          path: .cache/cargo
-          key: cargo-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-
-      - name: Build and test
-        run: |
-          docker run --rm -v "$PWD":/src -w /src -e CARGO_HOME=/src/.cache/cargo -e CARGO_TARGET_DIR=/src/.cache/target \
-            ghcr.io/void-linux/void-glibc-full:latest sh -exc '
-              xbps-install -Syu xbps || true
-              xbps-install -Syu
-              xbps-install -y bash cargo gcc make pkg-config python3 git qt6-base-devel qt6-declarative-devel qt6-svg-devel qt6-wayland
-              make build test'
+          path: |
+            .cache/cargo
+            .cache/target
+            .cache/go-build
+            .cache/go-mod
+          key: check-${{ needs.image.outputs.tag }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: check-${{ needs.image.outputs.tag }}-
+      - run: echo "${{ github.token }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: make build test
+        run: .github/builder/run.sh "${{ needs.image.outputs.ref }}" build test
 
   release:
     needs: check
