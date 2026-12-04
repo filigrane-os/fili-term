@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.10.1
+
+- Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
+
 ## v3.10.0
 
 - Named themes (`fili-theme use`, Settings > Appearance) now apply to Aéroport: the theme is read by the shared reader of the fili-ui kit.
