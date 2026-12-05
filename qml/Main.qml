@@ -87,7 +87,7 @@ Window {
     // The state each agent had at the last tick: a change to "blocked" or "done" is what asks for the user
     property var agentSeen: ({})
     readonly property bool headerShown: showHeader
-    readonly property bool footerShown: showFooter || txNotice.wanted || modeOffer.wanted || modeNote.flash || asking !== null || error !== "" || resizing || broadcasting || attending
+    readonly property bool footerShown: showFooter || txNotice.wanted || modeOffer.wanted || modeNote.flash || detachedNote.wanted || asking !== null || error !== "" || resizing || broadcasting || attending
     Connections {
         target: Aeroport
         function onWindowChanged() {
@@ -729,6 +729,7 @@ Window {
             return;
         const parts = spec.split("|");
         const kind = parts[0];
+        detached = "";
         modeAt = fromTab ? tabs.indexOf(fromTab.paneTab) + 1 : tabs.length;
         modeActive = "";
         const ok = parts.length > 1 ? modeClient.startTarget(kind, parts[1], parts[2] || "") : modeClient.start(kind, fromTab ? fromTab.foregroundPid() : 0);
@@ -751,7 +752,7 @@ Window {
         // The tabs of the mode go with it: the window must not close in between
         switching = true;
         if (modeClient.state !== "")
-            modeClient.stop();
+            modeClient.stop("switch of machine");
         startMode(m.ssh === "" ? "herdr" : "herdr|" + m.ssh + "|" + (m.session || ""), null);
         switching = false;
     }
@@ -865,7 +866,7 @@ Window {
             return;
         const kind = modeClient.kind, argv = modeClient.clientCommand();
         const at = Math.min(modeAt, tabs.filter(t => t.modeTab === "").length);
-        modeClient.stop();
+        modeClient.stop("herdr's own interface");
         if (argv.length === 0)
             return;
         const t = newTab();
@@ -874,6 +875,29 @@ Window {
         list.splice(Math.min(at, list.length), 0, t);
         tabs = list;
         select(tabs.indexOf(t));
+    }
+    // herdr's "detach" key: asked first, since its prefix (Ctrl+B) is also typed to programs in the panes. Enter is left
+    // to the terminal (a line being typed must not answer): the button, or the key a second time
+    function askDetach() {
+        if (asking !== null && asking.detach === true)
+            answer(true);
+        else
+            asking = { text: Aeroport.tr("Detach %1? Its programs keep running.").replace("%1", modeClient.kind),
+                       action: Aeroport.tr("Detach"), done: detachMode, detach: true };
+    }
+    // What was detached, for "Integrate Again" in the footer ("" none): a spec of startMode
+    property string detached: ""
+    function detachMode() {
+        if (modeClient.state === "")
+            return;
+        const argv = modeClient.clientCommand(), at = argv.indexOf("--session");
+        const spec = modeClient.host === "" ? modeClient.kind
+            : modeClient.kind + "|" + modeClient.host + "|" + (at >= 0 ? argv[at + 1] : "");
+        // A window with herdr's tabs only stays, with a shell, instead of closing under the user
+        if (!tabs.some(t => t.modeTab === ""))
+            addTab(0, view ? view.cwd : cwd, []);
+        modeClient.stop("detach");
+        detached = spec;
     }
     function modeAct(action) {
         // Any other action may move herdr's focus itself (a split, a new pane): followed at once
@@ -1273,7 +1297,7 @@ Window {
         const showAgent = a => { if (a) modeAct({ op: "select", section: "agents", id: a.id }) };
         const stepIn = (list, i, d) => list.length ? list[(i + d + list.length) % list.length] : null;
         if (action === "settings") Qt.openUrlExternally("file://" + modeClient.configPath());
-        else if (action === "detach") modeClient.stop();
+        else if (action === "detach") win.askDetach();
         else if (action === "reload_config") { modeAct({ op: "reload-config" }); herdrKeys = JSON.parse(modeClient.keysJson()); herdrCommands = JSON.parse(modeClient.commandsJson()) }
         else if (action === "open_notification_target") showAgent(agents.find(a => a.status === "blocked") || agents.find(a => a.status === "done"));
         else if (action === "workspace_picker" || action === "goto") {
@@ -1377,7 +1401,7 @@ Window {
             a.done();
         refocus();
     }
-    Shortcut { sequences: ["Return", "Enter"]; enabled: win.asking !== null; onActivated: win.answer(true) }
+    Shortcut { sequences: ["Return", "Enter"]; enabled: win.asking !== null && win.asking.detach !== true; onActivated: win.answer(true) }
     Shortcut { sequence: "Esc"; enabled: !win.resizing && (win.asking !== null || win.error !== ""); onActivated: { win.error = ""; win.answer(false) } }
     // Resize mode: the keys of herdr's resize mode, the footer says how to leave it
     Shortcut { sequences: ["Left", "H"]; enabled: win.resizing; onActivated: win.paneAction("resize-left") }
@@ -2364,7 +2388,7 @@ Window {
         }
         Text {
             id: where
-            anchors { left: parent.left; leftMargin: FiliTheme.margin; right: modeOffer.wanted ? modeOffer.left : modeNote.visible ? modeNote.left : txNotice.wanted ? txNotice.left : size.left; rightMargin: FiliTheme.space4; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: FiliTheme.margin; right: modeOffer.wanted ? modeOffer.left : modeNote.visible ? modeNote.left : detachedNote.visible ? detachedNote.left : txNotice.wanted ? txNotice.left : size.left; rightMargin: FiliTheme.space4; verticalCenter: parent.verticalCenter }
             text: win.view ? Aeroport.shortPath(win.view.cwd) : ""
             elide: Text.ElideMiddle
             font.family: FiliTheme.font
@@ -2417,6 +2441,50 @@ Window {
                             }
                             modeNote.flash = false;
                             win.leaveMode();
+                            win.refocus();
+                        }
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: text
+                }
+            }
+        }
+        // herdr was detached: said until answered, so that its tabs never go without a word
+        Row {
+            id: detachedNote
+            readonly property bool wanted: win.detached !== "" && modeClient.state === ""
+            visible: wanted && !modeOffer.wanted
+            anchors { right: txNotice.wanted ? txNotice.left : size.left; rightMargin: FiliTheme.space5; verticalCenter: parent.verticalCenter }
+            spacing: FiliTheme.space3
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: Aeroport.tr("%1 detached").replace("%1", win.detached.split("|")[0])
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                color: FiliTheme.textSecondary
+            }
+            Repeater {
+                model: [
+                    { label: Aeroport.tr("Integrate Again"), again: true },
+                    { label: Aeroport.tr("OK"), again: false }
+                ]
+                Text {
+                    required property var modelData
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.label
+                    font.family: FiliTheme.font
+                    font.pixelSize: FiliTheme.sizeSmall
+                    color: modelData.again ? FiliTheme.accentColor : detachedArea.containsMouse ? FiliTheme.text : FiliTheme.textSecondary
+                    MouseArea {
+                        id: detachedArea
+                        anchors { fill: parent; margins: -4 }
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (parent.modelData.again)
+                                win.startMode(win.detached, null);
+                            else
+                                win.detached = "";
                             win.refocus();
                         }
                     }
