@@ -6,6 +6,10 @@
 - The log says when an integrated mode starts, and why it stops.
 - A stopped mode no longer leaves its event thread and connection to herdr behind.
 
+## v3.10.2
+
+- A window that needs you also tells the compositor: niri marks it urgent and its icon in the taskbar takes the accent.
+
 ## v3.10.1
 
 - Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
