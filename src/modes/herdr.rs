@@ -63,6 +63,13 @@ struct Adapter {
     shown: String,
 }
 
+/// The event thread blocks on its connection: shut down with the mode, or both would outlive it
+impl Drop for Adapter {
+    fn drop(&mut self) {
+        self.close_events();
+    }
+}
+
 /// Requests to herdr: one connection each (herdr closes a connection once it answered, unless it subscribed)
 struct Requests {
     path: PathBuf,
@@ -1070,6 +1077,32 @@ mod tests {
         assert_eq!(right_click_pass("[ui]\nright_click_passthrough_modifier = \"ctrl+alt\"\n"), 0x0c00_0000);
         assert_eq!(right_click_pass("[ui]\nright_click_passthrough_modifier = \"shift\"\n"), 0);
         assert_eq!(right_click_pass("[keys]\nright_click_passthrough_modifier = \"alt\"\n"), 0);
+    }
+
+    #[test]
+    fn a_stopped_mode_closes_its_event_connection() {
+        use std::os::unix::net::UnixListener;
+        let path = std::env::temp_dir().join(format!("fili-term-events-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let ctx = Ctx { socket: path.clone(), out: Box::new(|_| {}), tx, host: String::new(), link: None };
+        let server = std::thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            stream.write_all(b"{\"result\":{\"type\":\"subscription_started\"}}\n").unwrap();
+            // The end of the connection, as herdr sees it
+            stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+            line.clear();
+            reader.read_line(&mut line).map(|n| n == 0).unwrap_or(false)
+        });
+        let mut adapter = Adapter { ctx, generation: 0, sub: None, panes: BTreeSet::new(), statuses: None, shown: String::new() };
+        adapter.subscribe(&BTreeSet::new()).unwrap();
+        drop(adapter);
+        assert!(server.join().unwrap());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

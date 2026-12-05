@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- herdr mode: the detach key (Ctrl+B Q) asks first, in the footer (the button, or the key again; Enter stays with the terminal). A detached window keeps a tab (a shell if it only had herdr's) and offers "Integrate Again".
+- The log says when an integrated mode starts, and why it stops.
+- A stopped mode no longer leaves its event thread and connection to herdr behind.
+
 ## v3.10.1
 
 - Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).

@@ -44,7 +44,7 @@ pub mod qobject {
         #[cxx_name = "refreshMachines"]
         fn refresh_machines(self: Pin<&mut ModeClient>);
         #[qinvokable]
-        fn stop(self: Pin<&mut ModeClient>);
+        fn stop(self: Pin<&mut ModeClient>, reason: &QString);
         /// An action (JSON of src/modes)
         #[qinvokable]
         fn act(self: Pin<&mut ModeClient>, action: &QString);
@@ -241,13 +241,18 @@ impl qobject::ModeClient {
             r.program = program;
         }
         if ok {
+            log::info!("{kind} mode started on {}", if host.is_empty() { "this computer" } else { &host });
             self.as_mut().set_kind(QString::from(&kind));
             self.as_mut().set_host(QString::from(&host));
         }
         ok
     }
 
-    fn stop(mut self: Pin<&mut Self>) {
+    fn stop(mut self: Pin<&mut Self>, reason: &QString) {
+        // The tabs of the mode go with it: the log says why
+        if self.mode.is_some() {
+            log::info!("{} mode stopped: {reason}", self.kind);
+        }
         self.as_mut().rust_mut().mode = None;
         self.as_mut().rust_mut().tunnel = None;
         self.as_mut().set_host(QString::default());
