@@ -83,7 +83,11 @@ Window {
     readonly property color tintSurface: FiliTheme.alpha(onAccent, 0.12)
     readonly property color tintHover: FiliTheme.alpha(onAccent, 0.2)
     readonly property color tintBorder: FiliTheme.alpha(onAccent, 0.3)
-    function attend(text) { attentionText = text || Aeroport.tr("Needs your attention"); }
+    function attend(text) {
+        attentionText = text || Aeroport.tr("Needs your attention");
+        // Tell the compositor too (xdg-activation): niri marks the window urgent, and so does the taskbar
+        if (attentionOn && !active) win.alert(0);
+    }
     // The state each agent had at the last tick: a change to "blocked" or "done" is what asks for the user
     property var agentSeen: ({})
     readonly property bool headerShown: showHeader
