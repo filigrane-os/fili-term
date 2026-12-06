@@ -15,7 +15,7 @@ default = ["gui"]
 gui = []
 
 [dependencies]
-fili-ui = { git = "https://github.com/filigrane-os/fili-ui", tag = "v0.20.0" }
+fili-ui = { git = "https://github.com/filigrane-os/fili-ui", tag = "v0.22.0" }
 env_logger = { version = "0.11", default-features = false }
 libc = "0.2"
 log = "0.4"
