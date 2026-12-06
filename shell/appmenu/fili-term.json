@@ -32,6 +32,7 @@
       "children": [
         { "label": "Copy", "keys": "Ctrl+Shift+C", "exec": "fili-term ctl --pid %pid action copy" },
         { "label": "Paste", "keys": "Ctrl+Shift+V", "exec": "fili-term ctl --pid %pid action paste" },
+        { "label": "Paste on One Line", "keys": "Ctrl+Alt+Shift+V", "exec": "fili-term ctl --pid %pid action paste-one-line" },
         { "sep": true },
         { "label": "Copy Last Output", "keys": "Ctrl+Shift+O", "exec": "fili-term ctl --pid %pid action copy-last-output" },
         { "label": "Copy Last Command", "exec": "fili-term ctl --pid %pid action copy-last-command" },

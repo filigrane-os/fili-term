@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.12.0
+
+- A zoomed pane (Zoom Pane) shows a chip at its top right, "Zoomed" with the key to come back; a click shows all the panes again. Ctrl+Shift+Z also zooms a pane.
+- Paste on One Line (Ctrl+Alt+Shift+V, the Edit menu, the pane menu): the clipboard's lines are trimmed and joined with a space, for a command copied from a program that wraps its own lines (an agent's output).
+- Theme: fili-ui 0.22.0.
+
 ## v3.11.0
 
 - herdr mode: the detach key (Ctrl+B Q) asks first, in the footer (the button, or the key again; Enter stays with the terminal). A detached window keeps a tab (a shell if it only had herdr's) and offers "Integrate Again".
