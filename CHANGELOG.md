@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## v3.11.0
 
 - herdr mode: the detach key (Ctrl+B Q) asks first, in the footer (the button, or the key again; Enter stays with the terminal). A detached window keeps a tab (a shell if it only had herdr's) and offers "Integrate Again".
 - The log says when an integrated mode starts, and why it stops.
 - A stopped mode no longer leaves its event thread and connection to herdr behind.
+- Closing a window keeps the sessions that run an agent (Claude, Codex…) or a command: only idle shells are closed. The daemon holds the kept ones and a bare `fili-term` brings them back in their splits and workspaces. Closing a tab or a pane still ends its session.
 
 ## v3.10.2
 
