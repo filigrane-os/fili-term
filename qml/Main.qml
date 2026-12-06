@@ -523,7 +523,8 @@ Window {
         // Window coordinates (the window itself is no Item: it has no mapFromItem)
         const p = v.mapToItem(null, x, y);
         let entries = [{ id: "pane:copy", label: Aeroport.tr("Copy"), hint: keyHint("copy") },
-                       { id: "pane:paste", label: Aeroport.tr("Paste"), hint: keyHint("paste") }, { separator: true }];
+                       { id: "pane:paste", label: Aeroport.tr("Paste"), hint: keyHint("paste") },
+                       { id: "pane:paste-one-line", label: Aeroport.tr("Paste on One Line"), hint: keyHint("paste-one-line") }, { separator: true }];
         // In a tab of herdr, herdr's names of panes first
         const hp = herdrPane(t);
         if (hp)
@@ -1507,6 +1508,7 @@ Window {
         else if (v) {
             if (name === "copy") v.copy();
             else if (name === "paste") v.paste();
+            else if (name === "paste-one-line") v.pasteOneLine();
             else if (name === "page-up") v.scrollPage(-1);
             else if (name === "page-down") v.scrollPage(1);
             else if (name === "scroll-top") v.scrollPage(-2);
@@ -2137,6 +2139,30 @@ Window {
                         color: pane.v === win.view ? FiliTheme.text : FiliTheme.textSecondary
                     }
                     MouseArea { id: chipHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+                }
+
+                // This pane fills the tab (Zoom Pane): a chip at its top right says so and gives the way back; a click shows all
+                // the panes again
+                Rectangle {
+                    id: zoomChip
+                    visible: win.tab !== null && pane.v !== null && win.tab.zoomed === pane.v
+                    anchors { top: parent.top; right: parent.right; topMargin: FiliTheme.space1; rightMargin: FiliTheme.space3 + 14 }
+                    z: 4
+                    width: zoomText.implicitWidth + 2 * FiliTheme.space2
+                    height: 20
+                    radius: FiliTheme.radiusControl
+                    color: zoomHover.containsMouse ? FiliTheme.alpha(FiliTheme.accentColor, 0.25) : FiliTheme.alpha(FiliTheme.backgroundDeep, 0.85)
+                    border.width: FiliTheme.borderWidth
+                    border.color: FiliTheme.accentColor
+                    Text {
+                        id: zoomText
+                        anchors.centerIn: parent
+                        text: Aeroport.tr("Zoomed") + " · " + (win.keyHint("zoom-pane") || Aeroport.tr("Show All Panes"))
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.sizeSmall
+                        color: FiliTheme.text
+                    }
+                    MouseArea { id: zoomHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.run("zoom-pane") }
                 }
 
                 // Scroll bar of the history: a thin handle at the right edge, shown while scrolling, on hover and when dragged

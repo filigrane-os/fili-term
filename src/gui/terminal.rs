@@ -214,6 +214,11 @@ pub mod qobject {
         fn copy(self: Pin<&mut TerminalView>);
         #[qinvokable]
         fn paste(self: Pin<&mut TerminalView>);
+        /// Paste the clipboard on one line: each line trimmed, joined with one space (text copied from a program that
+        /// wraps its own lines, such as an agent's)
+        #[qinvokable]
+        #[cxx_name = "pasteOneLine"]
+        fn paste_one_line(self: Pin<&mut TerminalView>);
         #[qinvokable]
         #[cxx_name = "scrollPage"]
         /// -2 top of the history, -1 page up, 1 page down, 0 or 2 back to the bottom
@@ -2107,6 +2112,11 @@ fn key_bytes(k: i32, mods: u32, text: &str, app_cursor: bool) -> Vec<u8> {
     out
 }
 
+/// The lines of a text trimmed and joined with one space: what a program that wraps its own lines made of a sentence
+fn one_line(text: &str) -> String {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 fn bracketed(text: &str, mode: u32) -> Vec<u8> {
     let text = text.replace("\r\n", "\r").replace('\n', "\r");
     if mode & mode::BRACKETED_PASTE != 0 {
@@ -2466,6 +2476,15 @@ impl qobject::TerminalView {
         }
     }
 
+    fn paste_one_line(mut self: Pin<&mut Self>) {
+        let text = one_line(&clipboard_text(ClipboardMode::Clipboard));
+        if !text.is_empty() {
+            let b = bracketed(&text, self.mode);
+            self.as_mut().send_input(&b);
+            self.typed(&QString::from(&text), true);
+        }
+    }
+
     fn send_typed(self: Pin<&mut Self>, text: &QString) {
         self.send_input(text.to_string().as_bytes());
     }
@@ -2793,6 +2812,12 @@ impl qobject::TerminalView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_line_joins_wrapped_text() {
+        assert_eq!(super::one_line("cargo build\n  --release\n  --locked\n"), "cargo build --release --locked");
+        assert_eq!(super::one_line("a\n\n  b  "), "a b");
+        assert_eq!(super::one_line(""), "");
+    }
     fn line(text: &str) -> Vec<(char, i32, i32)> {
         text.chars().enumerate().map(|(i, c)| (c, 0, i as i32)).collect()
     }

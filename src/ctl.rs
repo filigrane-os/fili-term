@@ -19,6 +19,7 @@ pub const ACTIONS: &[&str] = &[
     "close-window",
     "copy",
     "paste",
+    "paste-one-line",
     "next-tab",
     "previous-tab",
     "zoom-in",

@@ -71,6 +71,11 @@
       "keys": "Ctrl+Shift+V"
     },
     {
+      "name": "paste-one-line",
+      "label": "Paste on One Line",
+      "keys": "Ctrl+Alt+Shift+V"
+    },
+    {
       "name": "next-tab",
       "label": "Next Tab",
       "keys": "Ctrl+PgDown"
