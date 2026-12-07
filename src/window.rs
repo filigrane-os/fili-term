@@ -42,6 +42,10 @@ fn on_path(program: &str) -> bool {
 
 // Runs one action of the list without waiting for it; false when the name is not on the list or niri is absent
 pub fn run(name: &str) -> bool {
+    if name == "minimize" {
+        // niri has no minimize: `fili-window` puts the window aside and the taskbar brings it back
+        return available() && Command::new("fili-window").arg("minimize").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok();
+    }
     if !ACTIONS.contains(&name) || !available() {
         return false;
     }
