@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.18.0
+
+- Closing a window asks first when something runs in it or when it holds several shells. A single idle shell still closes at once.
+
 ## 3.17.1
 
 - The dots of working agents beat in two steps instead of fading: a focused window with agents at work took about a whole core (117 % measured), now 3 %.
