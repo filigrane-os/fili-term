@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.13.0
+
+- A Minimize button in the header (fili-ui 0.24.0): the window is put aside in the taskbar and comes back to its place (`fili-window`).
+
 ## v3.12.0
 
 - A zoomed pane (Zoom Pane) shows a chip at its top right, "Zoomed" with the key to come back; a click shows all the panes again. Ctrl+Shift+Z also zooms a pane.
