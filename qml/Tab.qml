@@ -57,9 +57,25 @@ Item {
     onWidthChanged: layout()
     onHeightChanged: layout()
 
+    // A terminal is owned by the window's stack, not by the tab: it moves between tabs, and a tab emptied by a move
+    // goes away without taking it along. The tab still destroys the panes that are its own when it goes.
     function newView(props) {
-        const v = maker.createObject(tab, Object.assign({ paneTab: tab, visible: false }, props));
+        const v = maker.createObject(tab.parent, Object.assign({ parent: tab, paneTab: tab, visible: false }, props));
         return v;
+    }
+    Component.onDestruction: {
+        const walk = n => {
+            if (!n)
+                return;
+            if (n.view) {
+                if (n.view.paneTab === tab)
+                    n.view.destroy();
+            } else {
+                walk(n.a);
+                walk(n.b);
+            }
+        };
+        walk(root);
     }
     // The first terminal of the tab
     function start(props) {
@@ -173,6 +189,47 @@ Item {
         if (shown)
             v.forceActiveFocus();
         return v;
+    }
+    // Put a subtree (one terminal, or the whole tree of another tab) on a side of a pane of this tab (left, right, up,
+    // down): the pane and it share its place half and half. The terminals come over alive; the first of them takes the keyboard
+    function graft(node, target, side) {
+        const f = target ? find(target) : null;
+        if (!f)
+            return null;
+        const views = [];
+        const walk = n => { if (n.view) views.push(n.view); else { walk(n.a); walk(n.b); } };
+        walk(node);
+        for (const v of views) {
+            v.parent = tab;
+            v.paneTab = tab;
+        }
+        const n = f.node;
+        const old = Object.assign({}, n);
+        for (const k of ["view", "dir", "ratio", "a", "b", "path"])
+            delete n[k];
+        const before = side === "left" || side === "up";
+        n.dir = side === "left" || side === "right" ? "right" : "down";
+        n.ratio = 0.5;
+        n.a = before ? node : old;
+        n.b = before ? old : node;
+        zoomed = null;
+        active = views[0];
+        layout();
+        if (shown)
+            active.forceActiveFocus();
+        return active;
+    }
+    // Exchange two panes of the tab; the keyboard goes with the first one
+    function swapViews(a, b) {
+        const fa = find(a), fb = find(b);
+        if (!fa || !fb || a === b)
+            return;
+        fa.node.view = b;
+        fb.node.view = a;
+        active = a;
+        layout();
+        if (shown)
+            a.forceActiveFocus();
     }
     // Take a terminal out of the tree, alive (its sibling takes the place of the split); false when it is the last one
     function take(v) {

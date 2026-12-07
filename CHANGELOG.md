@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.15.0
+
+- A "+" after the last tab opens a new one.
+- Each pane shows Split Right and Split Down at its top right while the pointer is over it, for that pane (herdr panes too).
+- Panes move with the mouse (the grip next to those buttons): onto a side of another pane (the half it will take is shown), onto its middle to swap the two, onto a tab or the "+" (a "New Tab" band when the row is hidden), or out of the window for a new window.
+- A tab dragged onto a pane of the tab shown becomes a pane of it, on the side pointed at (fili-ui 0.29.0).
+- A tab emptied by moving its pane away no longer takes the moved terminal with it (Move to Tab too).
+
 ## 3.14.0
 
 - `fili-term ctl show-session ID` and `ctl show-pane PANE`: the tab or herdr pane comes on screen and its window takes the focus, for the agent panel of the bar. A session still running after its window was closed comes back in a new one.
