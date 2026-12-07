@@ -610,6 +610,7 @@ Window {
         // A tab whose only pane left goes away, without hanging the pane up
         if (single) {
             tabs = tabs.filter(x => x !== t);
+            t.root = null;
             t.destroy();
         }
         select(tabs.indexOf(to));
@@ -645,6 +646,156 @@ Window {
         const id = v.sessionId, dir = v.cwd;
         closeTab(t, false);
         Instance.openRequested(id, dir, false, false, "", [], "", false);
+    }
+    // Panes and tabs moved with the mouse. A pane is dragged by the grip of its tools (top right, on hover); a tab by the
+    // row, let go over the panes. Where it goes depends on the point it is let go at (window coordinates):
+    //  - a pane of the tab shown: on the side of it nearest to the pointer (the two share its place), or, for a pane, in its middle,
+    //    exchanged with it
+    //  - a tab of the row: beside that tab's active pane; the end of the row (or the band shown when the row is hidden): a new tab
+    //  - outside the window: a window of its own
+    // `paneDrag` is the pane being dragged (null: none), `dropAt` the target under the pointer meanwhile, drawn by the preview
+    property var paneDrag: null
+    property var dropAt: null
+    property point dragPoint: Qt.point(0, 0)
+    // The pane of the tab shown under a point, and the side of it the point is nearest to ("middle" in its centre, when allowed)
+    function paneTargetAt(x, y, middle) {
+        const t = tab;
+        if (!t || t.modeTab !== "")
+            return null;
+        const p = stack.mapFromItem(null, x, y);
+        for (const v of t.leaves) {
+            if (!v.visible || p.x < v.x - v.inset || p.x >= v.x + v.width || p.y < v.y || p.y >= v.y + v.height)
+                continue;
+            const rx = (p.x - v.x + v.inset) / (v.width + v.inset), ry = (p.y - v.y) / v.height;
+            if (middle && rx > 0.3 && rx < 0.7 && ry > 0.3 && ry < 0.7)
+                return { kind: "pane", view: v, side: "middle" };
+            const d = { left: rx, right: 1 - rx, up: ry, down: 1 - ry };
+            const side = Object.keys(d).reduce((a, b) => d[b] < d[a] ? b : a);
+            return { kind: "pane", view: v, side: side };
+        }
+        return null;
+    }
+    // Where a dragged pane would go
+    function paneDropAt(v, x, y) {
+        const t = tab;
+        if (x < 0 || y < 0 || x >= win.width || y >= win.height)
+            return t.leaves.length > 1 || rowTabs.length > 1 ? { kind: "window" } : null;
+        const i = tabRow.indexAt(x, y);
+        if (i >= 0) {
+            const to = rowTabs[i];
+            return !to ? (t.leaves.length > 1 ? { kind: "new-tab" } : null)
+                : to !== t && to.modeTab === "" ? { kind: "tab", tab: to, index: i } : null;
+        }
+        if (newTabBand.visible && newTabBand.contains(newTabBand.mapFromItem(null, x, y)))
+            return { kind: "new-tab" };
+        const p = paneTargetAt(x, y, true);
+        return p && p.view !== v ? p : null;
+    }
+    // Rectangle (in the stack) a target is drawn over, for the preview
+    function dropRect(d) {
+        if (!d || d.kind !== "pane")
+            return null;
+        const v = d.view, x = v.x - v.inset, w = v.width + v.inset, h = v.height;
+        return d.side === "left" ? Qt.rect(x, v.y, w / 2, h) : d.side === "right" ? Qt.rect(x + w / 2, v.y, w / 2, h)
+            : d.side === "up" ? Qt.rect(x, v.y, w, h / 2) : d.side === "down" ? Qt.rect(x, v.y + h / 2, w, h / 2) : Qt.rect(x, v.y, w, h);
+    }
+    function paneDragMoved(v, x, y) {
+        paneDrag = v;
+        dragPoint = Qt.point(x, y);
+        dropAt = paneDropAt(v, x, y);
+        tabRow.dropTarget = dropAt && dropAt.kind === "tab" ? dropAt.index : dropAt && dropAt.kind === "new-tab" ? rowTabs.length : -1;
+    }
+    function paneDragEnded(v) {
+        const d = dropAt;
+        paneDrag = null;
+        dropAt = null;
+        tabRow.dropTarget = -1;
+        if (d)
+            dropPane(v, d);
+        else if (tab)
+            tab.focusActive();
+    }
+    // Move a pane of the tab shown where it was let go; its session goes on
+    function dropPane(v, d) {
+        const t = tab;
+        if (!t || t.leaves.indexOf(v) < 0)
+            return;
+        if (d.kind === "pane") {
+            if (d.side === "middle")
+                t.swapViews(v, d.view);
+            else if (t.take(v))
+                t.graft({ view: v }, d.view, d.side);
+            return;
+        }
+        if (d.kind === "window") {
+            // The session goes on: the new window attaches to it
+            if (t.leaves.length > 1 && v.sessionId > 0 && t.take(v)) {
+                const id = v.sessionId, dir = v.cwd;
+                v.destroy();
+                Instance.openRequested(id, dir, false, false, "", [], "", false);
+            } else {
+                detachTab(t);
+            }
+            return;
+        }
+        let to = d.kind === "tab" ? d.tab : null;
+        const single = t.leaves.length <= 1;
+        if ((!to && single) || to === t)
+            return;
+        if (!single)
+            t.take(v);
+        if (!to) {
+            to = newTab({ workspace: t.workspace });
+            v.parent = to;
+            v.paneTab = to;
+            to.root = { view: v };
+            to.active = v;
+            tabs = tabs.concat([to]);
+        } else {
+            to.graft({ view: v }, to.active, "right");
+        }
+        // A tab whose only pane left goes away, without hanging the pane up
+        if (single) {
+            tabs = tabs.filter(x => x !== t);
+            t.root = null;
+            t.destroy();
+        }
+        select(tabs.indexOf(to));
+    }
+    // A tab of the row dragged over the panes of the tab shown (another one): where it would merge
+    function tabDropAt(index, x, y) {
+        const from = rowTabs[index];
+        if (!from || from === tab || from.modeTab !== "" || !tab || tab.modeTab !== "")
+            return null;
+        return paneTargetAt(x, y, false);
+    }
+    // A tab let go over the panes of the tab shown: its panes join it, split beside the pane under the pointer. Else (its
+    // own panes, a tab of herdr) the row detaches it as before
+    function tabDropInto(index, x, y) {
+        const d = tabDropAt(index, x, y);
+        if (!d)
+            return false;
+        const from = rowTabs[index], to = tab;
+        const root = from.root;
+        from.root = null;
+        to.graft(root, d.view, d.side);
+        tabs = tabs.filter(x => x !== from);
+        from.destroy();
+        select(tabs.indexOf(to));
+        return true;
+    }
+    // Split a pane from its tools: the pane takes the keyboard, then splits (herdr splits its panes itself)
+    function splitPane(v, dir) {
+        const t = v ? v.paneTab : null;
+        if (!t || t !== tab)
+            return;
+        if (t.modeTab !== "") {
+            if (v.modePane !== "")
+                modeAct({ op: "split", id: v.modePane, direction: dir });
+            return;
+        }
+        t.setActive(v);
+        t.split(dir, { cwd: v.cwd, command: [] });
     }
     readonly property var swapLabels: ({ left: "With the Pane on the Left", right: "With the Pane on the Right", up: "With the Pane Above", down: "With the Pane Below" })
     function menuAction(id) {
@@ -1812,6 +1963,12 @@ Window {
         onCloseRequested: index => win.closeTab(win.rowTabs[index], true)
         onReordered: (from, to) => win.moveTab(from, to)
         onDetachRequested: index => win.detachTab(win.rowTabs[index])
+        // + after the last tab; a tab let go over the panes of another joins it as a split
+        addable: true
+        onAddRequested: win.run("new-tab")
+        dropInto: (index, x, y) => win.tabDropInto(index, x, y)
+        onTabDragMoved: (index, x, y) => win.dropAt = win.tabDropAt(index, x, y)
+        onTabDragEnded: win.dropAt = null
         onContextRequested: (index, x, y) => {
             const t = win.rowTabs[index];
             // herdr's tab menu on a tab of herdr
@@ -1956,6 +2113,66 @@ Window {
         FiliIconButton { name: "chevron-right"; accented: searchBar.tinted; ink: win.onAccent; tip: Aeroport.tr("Next Match"); enabledState: win.view !== null && win.view.searchCount > 0; onClicked: win.run("find-next") }
     }
 
+    // Moving a pane or a tab with the mouse: where it would go (half of the pane under the pointer, or all of it for an
+    // exchange), a band for a new tab when the row is hidden, and the name of the dragged pane under the pointer
+    Item {
+        anchors.fill: stack
+        z: 45
+        Rectangle {
+            readonly property rect r: win.dropRect(win.dropAt) ?? Qt.rect(0, 0, 0, 0)
+            visible: r.width > 0
+            x: r.x + FiliTheme.space1
+            y: r.y + FiliTheme.space1
+            width: Math.max(0, r.width - 2 * FiliTheme.space1)
+            height: Math.max(0, r.height - 2 * FiliTheme.space1)
+            radius: FiliTheme.radiusControl
+            color: FiliTheme.alpha(FiliTheme.accentColor, 0.18)
+            border.width: 2
+            border.color: FiliTheme.accentColor
+        }
+        Rectangle {
+            id: newTabBand
+            readonly property bool hot: win.dropAt !== null && win.dropAt.kind === "new-tab"
+            visible: win.paneDrag !== null && !tabRow.visible && win.tab !== null && win.tab.leaves.length > 1
+            width: parent.width
+            height: FiliTheme.tabBarHeight
+            color: hot ? FiliTheme.alpha(FiliTheme.accentColor, 0.25) : FiliTheme.alpha(FiliTheme.backgroundDeep, 0.92)
+            border.width: hot ? 2 : 0
+            border.color: FiliTheme.accentColor
+            Text {
+                anchors.centerIn: parent
+                text: Aeroport.tr("New Tab")
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeList
+                color: newTabBand.hot ? FiliTheme.text : FiliTheme.textSecondary
+            }
+        }
+    }
+    Rectangle {
+        id: dragGhost
+        visible: win.paneDrag !== null
+        z: 95
+        x: win.dragPoint.x + 12
+        y: win.dragPoint.y + 12
+        width: Math.min(ghostText.implicitWidth + 2 * FiliTheme.space3, 260)
+        height: 24
+        radius: FiliTheme.radiusControl
+        color: FiliTheme.surface
+        border.width: FiliTheme.borderWidth
+        border.color: FiliTheme.border
+        Text {
+            id: ghostText
+            anchors { fill: parent; leftMargin: FiliTheme.space3; rightMargin: FiliTheme.space3 }
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            text: !win.paneDrag ? "" : win.dropAt && win.dropAt.kind === "window" ? Aeroport.tr("New Window")
+                : win.paneDrag.paneName || win.paneDrag.title || Aeroport.shortPath(win.paneDrag.cwd)
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.sizeSmall
+            color: FiliTheme.text
+        }
+    }
+
     // Dividers of the tab shown: a line, and a wider band around it that takes the drag (the cursor says which way)
     Item {
         anchors.fill: stack
@@ -2011,24 +2228,24 @@ Window {
                 id: pane
                 required property var modelData
                 readonly property var v: modelData
-                x: v.x
-                y: v.y
-                width: v.width
-                height: v.height
-                visible: v.visible
+                x: v?.x ?? 0
+                y: v?.y ?? 0
+                width: v?.width ?? 0
+                height: v?.height ?? 0
+                visible: v?.visible ?? false
                 // The pane of herdr shown here (its name, its agent)
                 readonly property var info: { win.modeState; return win.herdrPaneOf(v) }
 
                 // The command journal: the margin left of the grid, one entry per block on screen
                 Item {
                     id: journalMargin
-                    visible: pane.v.inset > 0
-                    x: -pane.v.inset
-                    width: pane.v.inset
+                    visible: (pane.v?.inset ?? 0) > 0
+                    x: -(pane.v?.inset ?? 0)
+                    width: pane.v?.inset ?? 0
                     height: parent.height
                     clip: true
-                    readonly property int rowHeight: pane.v.cellHeight
-                    readonly property var entries: { pane.v.blocksRevision; return pane.v.inset > 0 ? JSON.parse(pane.v.journalJson()) : [] }
+                    readonly property int rowHeight: pane.v?.cellHeight ?? 1
+                    readonly property var entries: { if (!pane.v) return []; pane.v.blocksRevision; return pane.v.inset > 0 ? JSON.parse(pane.v.journalJson()) : [] }
                     Rectangle { anchors.fill: parent; color: FiliTheme.backgroundDeep }
                     Rectangle { anchors { top: parent.top; bottom: parent.bottom; right: parent.right } width: FiliTheme.borderWidth; color: FiliTheme.border }
                     Repeater {
@@ -2157,6 +2374,90 @@ Window {
                     MouseArea { id: chipHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
                 }
 
+                // Tools of the pane at its top right while the pointer is over it: split it right or down, and a grip to drag
+                // it elsewhere (another place of the tab, another tab, a new tab, a window of its own)
+                Rectangle {
+                    id: paneTools
+                    readonly property bool movable: win.tab !== null && win.tab.modeTab === "" && (win.tab.leaves.length > 1 || win.rowTabs.length > 1)
+                    // (the grip keeps them while it drags: hiding it would end the drag)
+                    // Shown while the pointer is over the pane (the hover of the block bar's area, no handler of their own: one on each
+                    // pane cost 2 % CPU at rest) or over the tools themselves
+                    readonly property bool hovered: blockHover.containsMouse || splitRight.containsMouse || splitDown.containsMouse || paneGrip.containsMouse
+                    visible: pane.v !== null && (paneGrip.pressed || hovered && win.paneDrag === null && !win.searching)
+                    anchors {
+                        top: parent.top
+                        topMargin: FiliTheme.space1
+                        right: zoomChip.visible ? zoomChip.left : nameChip.visible ? nameChip.left : parent.right
+                        rightMargin: zoomChip.visible || nameChip.visible ? FiliTheme.space1 : FiliTheme.space3 + 14
+                    }
+                    z: 5
+                    width: toolsRow.width + 2 * FiliTheme.space1
+                    height: 28
+                    radius: FiliTheme.radiusControl
+                    color: FiliTheme.background
+                    border.width: FiliTheme.borderWidth
+                    border.color: FiliTheme.border
+                    Row {
+                        id: toolsRow
+                        anchors.centerIn: parent
+                        spacing: FiliTheme.space1
+                        FiliIconButton {
+                            id: splitRight
+                            name: "layout-right"
+                            tip: Aeroport.tr("Split Right")
+                            onClicked: win.splitPane(pane.v, "right")
+                        }
+                        FiliIconButton {
+                            id: splitDown
+                            name: "layout-below"
+                            tip: Aeroport.tr("Split Down")
+                            onClicked: win.splitPane(pane.v, "down")
+                        }
+                        Item {
+                            visible: paneTools.movable
+                            width: 24
+                            height: 24
+                            anchors.verticalCenter: parent.verticalCenter
+                            Accessible.role: Accessible.Button
+                            Accessible.name: Aeroport.tr("Move Pane")
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: FiliTheme.radiusControl
+                                color: paneGrip.containsMouse || paneGrip.pressed ? FiliTheme.hoverFill : "transparent"
+                            }
+                            FiliIcon {
+                                anchors.centerIn: parent
+                                name: "move"
+                                size: 14
+                                color: paneGrip.containsMouse || paneGrip.pressed ? FiliTheme.text : FiliTheme.textSecondary
+                            }
+                            MouseArea {
+                                id: paneGrip
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                property point from: Qt.point(0, 0)
+                                property bool moved: false
+                                onPressed: m => { from = mapToItem(null, m.x, m.y); moved = false; win.hideTip(paneGrip) }
+                                onPositionChanged: m => {
+                                    if (!pressed)
+                                        return;
+                                    const p = mapToItem(null, m.x, m.y);
+                                    if (!moved && Math.abs(p.x - from.x) + Math.abs(p.y - from.y) < 6)
+                                        return;
+                                    moved = true;
+                                    win.paneDragMoved(pane.v, p.x, p.y);
+                                }
+                                onReleased: if (moved) win.paneDragEnded(pane.v)
+                                onCanceled: { win.paneDrag = null; win.dropAt = null; tabRow.dropTarget = -1 }
+                                onEntered: win.showTip(paneGrip, Aeroport.tr("Move Pane"))
+                                onExited: win.hideTip(paneGrip)
+                            }
+                        }
+                    }
+                }
+
                 // This pane fills the tab (Zoom Pane): a chip at its top right says so and gives the way back; a click shows all
                 // the panes again
                 Rectangle {
@@ -2273,7 +2574,8 @@ Window {
                         readonly property var b: blockHover.block
                         visible: b !== null && b.state !== "prompt"
                         x: parent.width - width - FiliTheme.space4
-                        y: b ? Math.max(b.top - (height - win.fontSize * 1.2) / 2, FiliTheme.space1) : 0
+                        // Below the pane's tools while they show
+                        y: b ? Math.max(b.top - (height - win.fontSize * 1.2) / 2, paneTools.visible ? paneTools.y + paneTools.height + FiliTheme.space1 : FiliTheme.space1) : 0
                         width: barRow.width + 2 * FiliTheme.space1
                         height: 28
                         radius: FiliTheme.radiusControl
