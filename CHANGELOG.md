@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Closing a window asks first when something runs in it or when it holds several shells. A single idle shell still closes at once.
+
 ## 3.14.0
 
 - `fili-term ctl show-session ID` and `ctl show-pane PANE`: the tab or herdr pane comes on screen and its window takes the focus, for the agent panel of the bar. A session still running after its window was closed comes back in a new one.

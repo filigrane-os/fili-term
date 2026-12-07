@@ -1587,7 +1587,45 @@ Window {
     // Layout of the panes that keep a running agent or command after the window closed ("" when none): the daemon holds
     // their sessions, the next bare `fili-term` brings them back
     property string keptLayout: ""
-    onClosing: {
+    // Closing a window asks first, unless it holds a single idle shell (or nothing): "" when there is nothing to ask
+    function closeQuestion() {
+        let panes = 0, running = 0;
+        for (const t of tabs)
+            for (const v of (t.modeTab === "" ? t.leaves : [])) {
+                ++panes;
+                if (t.keepOnClose(v))
+                    ++running;
+            }
+        if (running > 0)
+            return command.length === 0 ? Aeroport.tr("Agents and commands keep running; idle shells are closed.")
+                                        : Aeroport.tr("The running command will be stopped.");
+        return panes > 1 ? Aeroport.tr("All its tabs and shells will be closed.") : "";
+    }
+    property bool closeConfirmed: false
+    FiliDialog {
+        id: closeDialog
+        property string question: ""
+        title: Aeroport.tr("Close this window?")
+        confirmLabel: Aeroport.tr("Close")
+        onAccepted: { win.closeConfirmed = true; win.close() }
+        onRejected: win.refocus()
+        Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: closeDialog.question
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.sizeSmall
+            color: FiliTheme.textSecondary
+        }
+    }
+    onClosing: close => {
+        const question = closeConfirmed ? "" : closeQuestion();
+        if (question !== "") {
+            close.accepted = false;
+            closeDialog.question = question;
+            closeDialog.open();
+            return;
+        }
         const kept = [];
         for (const t of tabs) {
             const keep = command.length === 0 && t.modeTab === "" && t.root;
