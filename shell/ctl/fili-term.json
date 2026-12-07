@@ -24,6 +24,18 @@
       "reads": false
     },
     {
+      "verb": "show-session",
+      "args": "ID",
+      "summary": "Bring that terminal session on screen: its window, tab and pane",
+      "reads": false
+    },
+    {
+      "verb": "show-pane",
+      "args": "PANE",
+      "summary": "Bring that herdr pane on screen, in the window that mirrors herdr",
+      "reads": false
+    },
+    {
       "verb": "machine",
       "args": "NAME",
       "summary": "Move herdr mode to that machine (its label, or \"local\" for this computer)",

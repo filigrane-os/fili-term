@@ -492,8 +492,24 @@ Window {
         if (!v)
             return false;
         showPane(v);
-        win.requestActivate();
+        raise_();
         return true;
+    }
+    function showHerdrPane(id) {
+        for (const t of tabs)
+            for (const v of t.leaves)
+                if (v.modePane === id) {
+                    showPane(v);
+                    raise_();
+                    return true;
+                }
+        return false;
+    }
+    // The keyboard to this window. niri ignores an activation that no input of ours asked for (a click in the bar): it is
+    // told too, once the title is the one of the tab shown
+    function raise_() {
+        win.requestActivate();
+        Qt.callLater(() => Aeroport.focusWindow(win.title));
     }
     // The next agent that waits for you, else one that finished (after the active pane, in the order of the tabs)
     function nextAgent() {

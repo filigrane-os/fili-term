@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.14.0
+
+- `fili-term ctl show-session ID` and `ctl show-pane PANE`: the tab or herdr pane comes on screen and its window takes the focus, for the agent panel of the bar. A session still running after its window was closed comes back in a new one.
+
 ## 3.13.0
 
 - A Minimize button in the header (fili-ui 0.24.0): the window is put aside in the taskbar and comes back to its place (`fili-window`).

@@ -148,6 +148,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "windowAction"]
         fn window_action(self: &Aeroport, name: &QString) -> bool;
+        /// Ask niri to focus the window of this process that has this title
+        #[qinvokable]
+        #[cxx_name = "focusWindow"]
+        fn focus_window(self: &Aeroport, title: &QString);
         /// Rows of the About card: JSON [[label, value], ...]
         #[qinvokable]
         #[cxx_name = "aboutRows"]
@@ -552,6 +556,10 @@ impl qobject::Aeroport {
 
     fn window_action(&self, name: &QString) -> bool {
         crate::window::run(&name.to_string())
+    }
+
+    fn focus_window(&self, title: &QString) {
+        crate::window::focus(title.to_string());
     }
 
     fn about_rows(&self) -> QString {
