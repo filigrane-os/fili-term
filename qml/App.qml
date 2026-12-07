@@ -115,7 +115,15 @@ QtObject {
                 return;
             }
             if (parts[0] === "show-session") {
-                root.windows.some(x => x.showSession(parseInt(parts[1])));
+                const id = parseInt(parts[1]);
+                // A session kept running after its window was closed comes back in a new one
+                if (!root.windows.some(x => x.showSession(id)) && !Instance.standalone()
+                        && JSON.parse(Aeroport.liveSessions()).indexOf(id) >= 0)
+                    root.addWindow({ attachId: id });
+                return;
+            }
+            if (parts[0] === "show-pane") {
+                root.windows.some(x => x.showHerdrPane(parts[1]));
                 return;
             }
             const w = root.windows.find(x => x.active) || root.windows[root.windows.length - 1];

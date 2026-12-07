@@ -110,6 +110,20 @@ fn answer(request: &str) -> (String, Option<String>) {
             _ => ("{\"ok\":false,\"error\":\"usage: report SESSION STATE [AGENT]\"}".into(), None),
         };
     }
+    // show-session<TAB>ID, show-pane<TAB>PANE: that Aéroport session or herdr pane on screen, in whichever window holds it
+    if verb == "show-session" || verb == "show-pane" {
+        let target = name.trim();
+        let valid = if verb == "show-session" {
+            target.parse::<u32>().is_ok()
+        } else {
+            !target.is_empty() && target.len() <= 100 && target.chars().all(|c| c.is_ascii_alphanumeric() || ":._-".contains(c))
+        };
+        return if valid {
+            ("{\"ok\":true}".into(), Some(format!("{verb}\t{target}")))
+        } else {
+            (format!("{{\"ok\":false,\"error\":\"usage: {verb} ID\"}}"), None)
+        };
+    }
     // command<TAB>NAME: a custom command of fili-term.toml ([[commands]]) by its name, for the active window
     if verb == "command" {
         let name: String = name.chars().filter(|c| !c.is_control()).take(100).collect();
@@ -228,7 +242,7 @@ pub fn report(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-const USAGE: &str = "usage: fili-term ctl [--pid PID] action NAME | command NAME | worktree BRANCH | machine NAME | actions";
+const USAGE: &str = "usage: fili-term ctl [--pid PID] action NAME | command NAME | worktree BRANCH | machine NAME | show-session ID | show-pane PANE | actions";
 
 /// `fili-term ctl ...` (arguments after `ctl`): prints the JSON answer; Err carries the reason.
 pub fn run(args: &[String]) -> Result<String, String> {
@@ -239,6 +253,26 @@ pub fn run(args: &[String]) -> Result<String, String> {
     match rest {
         [verb] if verb == "actions" => {
             Ok(format!("[{}]", ACTIONS.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(",")))
+        }
+        // Whichever window process holds it: every one is asked
+        [verb, target] if verb == "show-session" || verb == "show-pane" => {
+            let mut done = None;
+            for e in dir().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+                let path = e.path();
+                if path.extension().is_none_or(|x| x != "sock") {
+                    continue;
+                }
+                let Ok(mut c) = UnixStream::connect(&path) else { continue };
+                c.set_read_timeout(Some(Duration::from_millis(500))).ok();
+                let _ = c.write_all(format!("{verb}\t{target}\n").as_bytes());
+                c.shutdown(std::net::Shutdown::Write).ok();
+                let mut reply = String::new();
+                let _ = c.read_to_string(&mut reply);
+                if reply.starts_with("{\"ok\":true") {
+                    done = Some(reply.trim().to_owned());
+                }
+            }
+            done.ok_or_else(|| "no fili-term window".into())
         }
         [verb, name] if verb == "action" || verb == "command" || verb == "worktree" || verb == "machine" => {
             let sock = target(pid).ok_or("no fili-term window")?;
@@ -264,6 +298,14 @@ mod tests {
         let (reply, action) = answer("action\tnew-tab\n");
         assert_eq!(reply, "{\"ok\":true}");
         assert_eq!(action.as_deref(), Some("new-tab"));
+    }
+
+    #[test]
+    fn show_by_session_or_pane() {
+        assert_eq!(answer("show-session\t5").1.as_deref(), Some("show-session\t5"));
+        assert_eq!(answer("show-pane\tw2:pD").1.as_deref(), Some("show-pane\tw2:pD"));
+        assert_eq!(answer("show-session\tx").1, None);
+        assert_eq!(answer("show-pane\ta b").1, None);
     }
 
     #[test]

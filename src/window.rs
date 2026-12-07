@@ -58,6 +58,28 @@ pub fn run(name: &str) -> bool {
         .is_ok()
 }
 
+// Focuses the window of this process titled `title`, in a thread: the compositor may not have the new title yet
+pub fn focus(title: String) {
+    if !available() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            let Ok(out) = Command::new("niri").args(["msg", "-j", "windows"]).output() else { return };
+            if let Some(id) = window_titled(&out.stdout, std::process::id(), &title) {
+                let _ = Command::new("niri").args(["msg", "action", "focus-window", "--id", &id.to_string()]).status();
+                return;
+            }
+        }
+    });
+}
+
+fn window_titled(json: &[u8], pid: u32, title: &str) -> Option<u64> {
+    let all: serde_json::Value = serde_json::from_slice(json).ok()?;
+    all.as_array()?.iter().find(|w| w["pid"] == pid && w["title"] == title)?["id"].as_u64()
+}
+
 // First numbers of the array that follows `"key":[` in niri's JSON (compact), for example `"window_size":[1431,567]`
 fn numbers(json: &str, key: &str, count: usize) -> Option<Vec<f64>> {
     let at = json.find(&format!("\"{key}\":["))? + key.len() + 4;
@@ -141,6 +163,13 @@ mod tests {
         assert_eq!(state_of(full, out), vec!["maximize-column", "expand-column-to-available-width", "maximize-window-to-edges"]);
         assert_eq!(state_of(small, out), vec!["toggle-window-floating"]);
         assert!(state_of("", "").is_empty());
+    }
+
+    #[test]
+    fn window_by_title() {
+        let json = br#"[{"id":2,"pid":9,"title":"a"},{"id":3,"pid":9,"title":"b"}]"#;
+        assert_eq!(window_titled(json, 9, "b"), Some(3));
+        assert_eq!(window_titled(json, 8, "b"), None);
     }
 
     #[test]
