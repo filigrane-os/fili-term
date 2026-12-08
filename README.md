@@ -1,5 +1,7 @@
 # Aéroport (fili-term)
 
+<p align="center"><img src="docs/screenshot.png" alt="Aéroport: a terminal session" width="820"></p>
+
 The terminal of [Filigrane](https://github.com/filigrane-os/filigrane). Aéroport is its display name; the program, the commands and this repository
 keep the name `fili-term` (an `aeroport` link is installed too). Two processes:
 
