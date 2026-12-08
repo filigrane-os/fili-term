@@ -623,7 +623,7 @@ impl Default for Cell {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Pos {
     col: i32,
     line: i32,
@@ -2005,6 +2005,13 @@ impl qobject::TerminalView {
     }
 }
 
+/// Where a left press starts the selection (`at`: the cell pressed), and whether it already selects: Shift + click with
+/// a selection on screen stretches it from where it began to the click (a drag goes on from there), any other press
+/// starts afresh
+fn press_selection(had: bool, shift: bool, from: Pos, at: Pos) -> (Pos, bool) {
+    if had && shift { (from, true) } else { (at, false) }
+}
+
 /// Whether a cell (column, line of the history) is in the selection from `a` to `b`: the text in between, or with `block`
 /// the same columns of each line (Ctrl + drag)
 fn selection_has(a: Pos, b: Pos, block: bool, col: i32, line: i32) -> bool {
@@ -2295,15 +2302,19 @@ impl qobject::TerminalView {
             let c = self.cell_at(&pos);
             let c = Pos { col: c.col, line: self.abs_line(c.line) };
             let had = self.has_selection;
+            let extend = mods & key::SHIFT != 0;
+            let (from, extended) = press_selection(had, extend, self.sel_a, c);
             {
                 let mut r = self.as_mut().rust_mut();
-                r.sel_a = c;
+                r.sel_a = from;
                 r.sel_b = c;
                 r.selecting = true;
-                r.has_selection = false;
-                r.sel_block = ctrl;
+                r.has_selection = extended;
+                if !extended {
+                    r.sel_block = ctrl;
+                }
             }
-            if had {
+            if had || extended {
                 self.mark_all();
             }
         } else if button == MouseButton::MiddleButton {
@@ -2823,6 +2834,15 @@ mod tests {
     }
     fn url(text: &str, at: usize) -> Option<String> {
         super::url_in(&line(text), at).map(|u| u.0)
+    }
+
+    #[test]
+    fn shift_click_stretches_the_selection_from_where_it_began() {
+        use super::{Pos, press_selection};
+        let (a, c) = (Pos { col: 4, line: 10 }, Pos { col: 20, line: 12 });
+        assert_eq!(press_selection(true, true, a, c), (a, true));
+        assert_eq!(press_selection(true, false, a, c), (c, false));
+        assert_eq!(press_selection(false, true, a, c), (c, false));
     }
 
     #[test]

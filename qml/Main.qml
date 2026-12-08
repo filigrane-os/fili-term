@@ -129,7 +129,7 @@ Window {
     }
     function addTab(attach, dir, argv, inWorkspace) {
         const t = newTab({ workspace: inWorkspace || win.workspace || Aeroport.projectRoot(dir || win.cwd) });
-        t.start({ sessionId: attach, cwd: dir, command: argv || [] });
+        t.startNew({ sessionId: attach, cwd: dir, command: argv || [] });
         tabs = tabs.concat([t]);
         select(tabs.length - 1);
     }
@@ -663,17 +663,8 @@ Window {
         if (!t || t.modeTab !== "")
             return null;
         const p = stack.mapFromItem(null, x, y);
-        for (const v of t.leaves) {
-            if (!v.visible || p.x < v.x - v.inset || p.x >= v.x + v.width || p.y < v.y || p.y >= v.y + v.height)
-                continue;
-            const rx = (p.x - v.x + v.inset) / (v.width + v.inset), ry = (p.y - v.y) / v.height;
-            if (middle && rx > 0.3 && rx < 0.7 && ry > 0.3 && ry < 0.7)
-                return { kind: "pane", view: v, side: "middle" };
-            const d = { left: rx, right: 1 - rx, up: ry, down: 1 - ry };
-            const side = Object.keys(d).reduce((a, b) => d[b] < d[a] ? b : a);
-            return { kind: "pane", view: v, side: side };
-        }
-        return null;
+        const at = t.paneAt(p.x, p.y, middle);
+        return at ? { kind: "pane", view: at.view, side: at.side } : null;
     }
     // Where a dragged pane would go
     function paneDropAt(v, x, y) {
@@ -686,18 +677,10 @@ Window {
             return !to ? (t.leaves.length > 1 ? { kind: "new-tab" } : null)
                 : to !== t && to.modeTab === "" ? { kind: "tab", tab: to, index: i } : null;
         }
-        if (newTabBand.visible && newTabBand.contains(newTabBand.mapFromItem(null, x, y)))
+        if (paneDrop.onBand(x, y))
             return { kind: "new-tab" };
         const p = paneTargetAt(x, y, true);
         return p && p.view !== v ? p : null;
-    }
-    // Rectangle (in the stack) a target is drawn over, for the preview
-    function dropRect(d) {
-        if (!d || d.kind !== "pane")
-            return null;
-        const v = d.view, x = v.x - v.inset, w = v.width + v.inset, h = v.height;
-        return d.side === "left" ? Qt.rect(x, v.y, w / 2, h) : d.side === "right" ? Qt.rect(x + w / 2, v.y, w / 2, h)
-            : d.side === "up" ? Qt.rect(x, v.y, w, h / 2) : d.side === "down" ? Qt.rect(x, v.y + h / 2, w, h / 2) : Qt.rect(x, v.y, w, h);
     }
     function paneDragMoved(v, x, y) {
         paneDrag = v;
@@ -746,10 +729,7 @@ Window {
             t.take(v);
         if (!to) {
             to = newTab({ workspace: t.workspace });
-            v.parent = to;
-            v.paneTab = to;
-            to.root = { view: v };
-            to.active = v;
+            to.start(v);
             tabs = tabs.concat([to]);
         } else {
             to.graft({ view: v }, to.active, "right");
@@ -1042,7 +1022,7 @@ Window {
         if (argv.length === 0)
             return;
         const t = newTab();
-        t.start({ cwd: view ? view.cwd : "", command: argv, declined: kind });
+        t.startNew({ cwd: view ? view.cwd : "", command: argv, declined: kind });
         const list = tabs.slice();
         list.splice(Math.min(at, list.length), 0, t);
         tabs = list;
@@ -2115,106 +2095,26 @@ Window {
 
     // Moving a pane or a tab with the mouse: where it would go (half of the pane under the pointer, or all of it for an
     // exchange), a band for a new tab when the row is hidden, and the name of the dragged pane under the pointer
-    Item {
+    FiliPaneDrop {
+        id: paneDrop
         anchors.fill: stack
         z: 45
-        Rectangle {
-            readonly property rect r: win.dropRect(win.dropAt) ?? Qt.rect(0, 0, 0, 0)
-            visible: r.width > 0
-            x: r.x + FiliTheme.space1
-            y: r.y + FiliTheme.space1
-            width: Math.max(0, r.width - 2 * FiliTheme.space1)
-            height: Math.max(0, r.height - 2 * FiliTheme.space1)
-            radius: FiliTheme.radiusControl
-            color: FiliTheme.alpha(FiliTheme.accentColor, 0.18)
-            border.width: 2
-            border.color: FiliTheme.accentColor
-        }
-        Rectangle {
-            id: newTabBand
-            readonly property bool hot: win.dropAt !== null && win.dropAt.kind === "new-tab"
-            visible: win.paneDrag !== null && !tabRow.visible && win.tab !== null && win.tab.leaves.length > 1
-            width: parent.width
-            height: FiliTheme.tabBarHeight
-            color: hot ? FiliTheme.alpha(FiliTheme.accentColor, 0.25) : FiliTheme.alpha(FiliTheme.backgroundDeep, 0.92)
-            border.width: hot ? 2 : 0
-            border.color: FiliTheme.accentColor
-            Text {
-                anchors.centerIn: parent
-                text: Aeroport.tr("New Tab")
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.sizeList
-                color: newTabBand.hot ? FiliTheme.text : FiliTheme.textSecondary
-            }
-        }
-    }
-    Rectangle {
-        id: dragGhost
-        visible: win.paneDrag !== null
-        z: 95
-        x: win.dragPoint.x + 12
-        y: win.dragPoint.y + 12
-        width: Math.min(ghostText.implicitWidth + 2 * FiliTheme.space3, 260)
-        height: 24
-        radius: FiliTheme.radiusControl
-        color: FiliTheme.surface
-        border.width: FiliTheme.borderWidth
-        border.color: FiliTheme.border
-        Text {
-            id: ghostText
-            anchors { fill: parent; leftMargin: FiliTheme.space3; rightMargin: FiliTheme.space3 }
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-            text: !win.paneDrag ? "" : win.dropAt && win.dropAt.kind === "window" ? Aeroport.tr("New Window")
-                : win.paneDrag.paneName || win.paneDrag.title || Aeroport.shortPath(win.paneDrag.cwd)
-            font.family: FiliTheme.font
-            font.pixelSize: FiliTheme.sizeSmall
-            color: FiliTheme.text
-        }
+        view: win.tab
+        dragging: win.paneDrag !== null
+        target: win.dropAt
+        point: win.dragPoint
+        band: !tabRow.visible && win.tab !== null && win.tab.leaves.length > 1
+        bandText: Aeroport.tr("New Tab")
+        label: !win.paneDrag ? "" : win.dropAt && win.dropAt.kind === "window" ? Aeroport.tr("New Window")
+            : win.paneDrag.paneName || win.paneDrag.title || Aeroport.shortPath(win.paneDrag.cwd)
     }
 
     // Dividers of the tab shown: a line, and a wider band around it that takes the drag (the cursor says which way)
-    Item {
+    FiliSplitDividers {
         anchors.fill: stack
         z: 40
-        Repeater {
-            model: win.tab ? win.tab.dividerCount : 0
-            Item {
-                id: divider
-                required property int index
-                readonly property var d: win.tab ? win.tab.dividers[index] || null : null
-                readonly property bool across: d !== null && d.dir === "right"
-                readonly property int grab: 7
-                x: d ? (across ? d.x - (grab - FiliTheme.borderWidth) / 2 : d.x) : 0
-                y: d ? (across ? d.y : d.y - (grab - FiliTheme.borderWidth) / 2) : 0
-                width: d ? (across ? grab : d.w) : 0
-                height: d ? (across ? d.h : grab) : 0
-                z: 20
-                Rectangle {
-                    x: divider.across ? (divider.grab - FiliTheme.borderWidth) / 2 : 0
-                    y: divider.across ? 0 : (divider.grab - FiliTheme.borderWidth) / 2
-                    width: divider.across ? FiliTheme.borderWidth : parent.width
-                    height: divider.across ? parent.height : FiliTheme.borderWidth
-                    color: drag.pressed || drag.containsMouse ? FiliTheme.accentColor : FiliTheme.border
-                }
-                MouseArea {
-                    id: drag
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: divider.across ? Qt.SplitHCursor : Qt.SplitVCursor
-                    onPositionChanged: m => {
-                        if (!pressed || !divider.d)
-                            return;
-                        const p = mapToItem(stack, m.x, m.y);
-                        win.tab.setRatio(divider.d, divider.across ? p.x : p.y);
-                    }
-                    // A double click shares the space evenly again
-                    onDoubleClicked: if (divider.d) { divider.d.node.ratio = 0.5; win.tab.layout(); win.dividerMoved(divider.d) }
-                    onPressed: win.tab.dragging = true
-                    onReleased: { win.tab.dragging = false; win.dividerMoved(divider.d); win.tab.focusActive() }
-                }
-            }
-        }
+        view: win.tab
+        onMoved: d => win.dividerMoved(d)
     }
 
     // Over each pane of the tab shown: its scroll bar, files dropped on it, the actions of the command block under the
@@ -2376,14 +2276,13 @@ Window {
 
                 // Tools of the pane at its top right while the pointer is over it: split it right or down, and a grip to drag
                 // it elsewhere (another place of the tab, another tab, a new tab, a window of its own)
-                Rectangle {
+                FiliPaneTools {
                     id: paneTools
-                    readonly property bool movable: win.tab !== null && win.tab.modeTab === "" && (win.tab.leaves.length > 1 || win.rowTabs.length > 1)
-                    // (the grip keeps them while it drags: hiding it would end the drag)
+                    movable: win.tab !== null && win.tab.modeTab === "" && (win.tab.leaves.length > 1 || win.rowTabs.length > 1)
                     // Shown while the pointer is over the pane (the hover of the block bar's area, no handler of their own: one on each
-                    // pane cost 2 % CPU at rest) or over the tools themselves
-                    readonly property bool hovered: blockHover.containsMouse || splitRight.containsMouse || splitDown.containsMouse || paneGrip.containsMouse
-                    visible: pane.v !== null && (paneGrip.pressed || hovered && win.paneDrag === null && !win.searching)
+                    // pane cost 2 % CPU at rest) or over the tools themselves; the grip keeps them while it drags (hiding it would
+                    // end the drag)
+                    visible: pane.v !== null && (dragging || (blockHover.containsMouse || hovered) && win.paneDrag === null && !win.searching)
                     anchors {
                         top: parent.top
                         topMargin: FiliTheme.space1
@@ -2391,71 +2290,10 @@ Window {
                         rightMargin: zoomChip.visible || nameChip.visible ? FiliTheme.space1 : FiliTheme.space3 + 14
                     }
                     z: 5
-                    width: toolsRow.width + 2 * FiliTheme.space1
-                    height: 28
-                    radius: FiliTheme.radiusControl
-                    color: FiliTheme.background
-                    border.width: FiliTheme.borderWidth
-                    border.color: FiliTheme.border
-                    Row {
-                        id: toolsRow
-                        anchors.centerIn: parent
-                        spacing: FiliTheme.space1
-                        FiliIconButton {
-                            id: splitRight
-                            name: "layout-right"
-                            tip: Aeroport.tr("Split Right")
-                            onClicked: win.splitPane(pane.v, "right")
-                        }
-                        FiliIconButton {
-                            id: splitDown
-                            name: "layout-below"
-                            tip: Aeroport.tr("Split Down")
-                            onClicked: win.splitPane(pane.v, "down")
-                        }
-                        Item {
-                            visible: paneTools.movable
-                            width: 24
-                            height: 24
-                            anchors.verticalCenter: parent.verticalCenter
-                            Accessible.role: Accessible.Button
-                            Accessible.name: Aeroport.tr("Move Pane")
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: FiliTheme.radiusControl
-                                color: paneGrip.containsMouse || paneGrip.pressed ? FiliTheme.hoverFill : "transparent"
-                            }
-                            FiliIcon {
-                                anchors.centerIn: parent
-                                name: "move"
-                                size: 14
-                                color: paneGrip.containsMouse || paneGrip.pressed ? FiliTheme.text : FiliTheme.textSecondary
-                            }
-                            MouseArea {
-                                id: paneGrip
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                preventStealing: true
-                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                                property point from: Qt.point(0, 0)
-                                property bool moved: false
-                                onPressed: m => { from = mapToItem(null, m.x, m.y); moved = false; win.hideTip(paneGrip) }
-                                onPositionChanged: m => {
-                                    if (!pressed)
-                                        return;
-                                    const p = mapToItem(null, m.x, m.y);
-                                    if (!moved && Math.abs(p.x - from.x) + Math.abs(p.y - from.y) < 6)
-                                        return;
-                                    moved = true;
-                                    win.paneDragMoved(pane.v, p.x, p.y);
-                                }
-                                onReleased: if (moved) win.paneDragEnded(pane.v)
-                                onCanceled: { win.paneDrag = null; win.dropAt = null; tabRow.dropTarget = -1 }
-                                onEntered: win.showTip(paneGrip, Aeroport.tr("Move Pane"))
-                                onExited: win.hideTip(paneGrip)
-                            }
-                        }
-                    }
+                    onSplitRequested: dir => win.splitPane(pane.v, dir)
+                    onDragMoved: (x, y) => win.paneDragMoved(pane.v, x, y)
+                    onDragEnded: win.paneDragEnded(pane.v)
+                    onDragCanceled: { win.paneDrag = null; win.dropAt = null; tabRow.dropTarget = -1 }
                 }
 
                 // This pane fills the tab (Zoom Pane): a chip at its top right says so and gives the way back; a click shows all
