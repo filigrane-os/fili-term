@@ -227,6 +227,7 @@ the sessions.
 | v3.1.0 | not measured | not measured | not measured | Debug panel closed by default; the log adds a 2000-line buffer and a file |
 | v3.15.0 | 50 MB | 31 MB | 0.1 % / 0.1 % | 1 shell at its prompt, kit fili-ui 0.29.0; the daemon had lived for an hour of tests |
 | v3.16.0 | 46 MB | 6 MB | 0 % / 0 % | 1 shell at its prompt, kit fili-ui 0.30.0, fresh daemon, measured 25 s after the start |
+| v3.17.0 | 48 MB | 7 MB | 0.1 % / 0 % | 1 shell at its prompt, kit fili-ui 0.30.0, fresh daemon, measured 25 s after the start; conversations of agents resumed |
 
 The window is within 2 MB of v2.0.0 with panes, workspaces, agents, the journal and the header added. The daemon grew
 by 9 MB (the blocks and their times are kept for each session, and this one had lived for 20 minutes): to watch.
