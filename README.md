@@ -12,6 +12,41 @@ keep the name `fili-term` (an `aeroport` link is installed too). Two processes:
   input-method events, font metrics, clipboard) are bound straight to Qt's own members in the bridge. A frame is sent only after the window acknowledged the previous one, so a flood of output
   costs the window one frame per paint, never a queue.
 
+## Features
+
+- **Sessions kept by a daemon**: they survive the window and can be reattached; closing a window keeps those where an agent or
+  a command runs.
+- **Tabs**: + button, rename, drag to reorder, drag onto a pane, detach. The window title follows the tab.
+- **Panes**: split (keys or buttons on hover), drag by the grip to move, swap, send to a tab or a new window, zoom, resize
+  mode, names, inactive panes dimmed.
+- **Command blocks**: exit code and duration; copy output or command, run again, open the output in the editor, Show in
+  Casier, Ask Lia.
+- **Command journal** in the margin; search in the history; the whole history in your editor.
+- **Mouse and clipboard**: copy on select, Shift+click extends, Ctrl+drag selects a block, Ctrl+click opens an address, Paste
+  on One Line (Ctrl+Alt+Shift+V), files dropped (from Casier) type their paths.
+- **Key presets** `default`, `mac`, `tmux` or `none`, and your own `[keys]`; font zoom.
+- **Agents**: detection, state on tabs and panes, notifications, Next Agent, `fili-term report`, Claude Code conversations
+  resumed on restore.
+- **Workspaces** by project, sidebar, **git worktrees**, layout restored.
+- **Custom commands** (popup, pane, tab, background); **type in every pane**.
+- **herdr** integrated, local or on another machine over SSH.
+- **Notifications** when a long command ends; urgent window marking; Undo of the latest `fili-tx` transaction in the footer.
+- **Scripts**: `--app-id`, `-T`, `--hold`, `--tab`, `-e`, `--sober`, `--new`, `--no-attention`; `list`, `--attach ID`, `blocks`,
+  `output`, `send`, `mode herdr`, `ctl` (`action`, `actions`, `command`, `worktree`, `machine`, `show-session`, `show-pane`).
+
+## On the Filigrane desktop
+
+- The whole menu of the window, shortcuts included, in the global menu of the fili-bar.
+- **`ctl`**: `fili-term ctl …` drives the open window with named commands, listed in `shell/ctl/` (`fili-api show fili-term`) and
+  checked against the code by the CI. Scripts and the assistant call a command by its name instead of reading screenshots or
+  simulating keystrokes: faster, more reliable, and far fewer tokens.
+- **Lia** (optional): the button of the header, "Ask Lia…" in the menu or Mod+Ctrl+Y opens a session scoped to this
+  application, which already knows its commands.
+- Named themes, light, dark and accent followed live; header and status bar can be hidden; window buttons, window actions
+  panel and Minimize.
+- Debug panel (Ctrl+Shift+L) and log; a real bug becomes an incident (nothing is reported without your agreement).
+- About card, French translation, optional settings in `~/.config/filigrane/fili-term.toml`.
+
 ## Build
 
 ```sh
