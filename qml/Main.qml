@@ -1538,9 +1538,19 @@ Window {
     property string initialMode: ""
     Component.onCompleted: { modeClient.refreshMachines(); restore !== "" ? restoreLayout() : initialMode !== "" ? startMode(initialMode, null) : addTab(attachId, cwd, command) }
     signal closed()
+    // Layout of the panes that keep a running agent or command after the window closed ("" when none): the daemon holds
+    // their sessions, the next bare `fili-term` brings them back
+    property string keptLayout: ""
     onClosing: {
-        for (const t of tabs)
-            t.closeAll();
+        const kept = [];
+        for (const t of tabs) {
+            const keep = command.length === 0 && t.modeTab === "" && t.root;
+            const tree = keep ? t.describeKept(t.root) : null;
+            if (tree)
+                kept.push({ workspace: t.workspace, tree: tree });
+            keep ? t.closeIdle() : t.closeAll();
+        }
+        keptLayout = kept.length > 0 ? JSON.stringify({ current: 0, names: workspaceNames, mode: "", tabs: kept }) : "";
         win.closed();
         win.destroy();
     }

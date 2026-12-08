@@ -798,6 +798,23 @@ fn text(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
 
+/// Name of a tab: the one given in herdr; herdr's own default is the tab's position ("1", "2"), so then the focused
+/// pane's name (agent, program title), else the folder it works in
+fn tab_label(label: Option<&str>, number: &Value, pane_label: &str, cwd: &str) -> String {
+    let numeric = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    if let Some(l) = label.filter(|l| !numeric(l)) {
+        return l.to_string();
+    }
+    if !pane_label.is_empty() && !numeric(pane_label) {
+        return pane_label.to_string();
+    }
+    let dir = cwd.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    if !dir.is_empty() {
+        return dir.to_string();
+    }
+    label.map_or_else(|| number.to_string(), str::to_string)
+}
+
 
 /// Name of an agent: what herdr shows (display_agent), else the agent's program, its name, its title
 fn agent_label(a: &Value) -> String {
@@ -868,8 +885,11 @@ fn state_of(snap: &Value, before: Option<&HashMap<String, String>>, title: &str)
                 .collect();
             let main = panes.get(focused);
             let tree = layout.map_or(Value::Null, |l| layout_tree(l, &pane_items));
+            let cwd = main.and_then(|p| p["foreground_cwd"].as_str().or_else(|| p["cwd"].as_str())).unwrap_or("");
+            let focused_label = pane_items.iter().find(|p| p["id"] == *focused).and_then(|p| p["label"].as_str()).unwrap_or("");
+            let tab_label = tab_label(text(&t["label"]), &t["number"], focused_label, cwd);
             json!({
-                "id": id, "label": text(&t["label"]).map_or_else(|| t["number"].to_string(), str::to_string),
+                "id": id, "label": tab_label,
                 "active": id == active_tab, "status": t["agent_status"],
                 "pane": focused, "terminal": main.map_or(Value::Null, |p| p["terminal_id"].clone()),
                 "cwd": main.and_then(|p| p["foreground_cwd"].as_str().or_else(|| p["cwd"].as_str())).unwrap_or(""),
@@ -1068,6 +1088,15 @@ mod tests {
         assert_eq!(items[1]["indent"], 1);
         assert_eq!(items[0]["group"], true);
         assert_eq!(items[2]["group"], false);
+    }
+
+    #[test]
+    fn unnamed_tab_follows_its_pane() {
+        let n = json!(1);
+        assert_eq!(tab_label(Some("logs"), &n, "claude", "/a"), "logs");
+        assert_eq!(tab_label(Some("1"), &n, "claude", "/a"), "claude");
+        assert_eq!(tab_label(Some("2"), &n, "3", "/home/me/proj/"), "proj");
+        assert_eq!(tab_label(Some("2"), &n, "3", ""), "2");
     }
 
     #[test]

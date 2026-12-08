@@ -42,7 +42,13 @@ QtObject {
             return null;
         root.windows = root.windows.concat([w]);
         // A window closed on purpose is forgotten at once; the others stay for the next run
-        w.closed.connect(() => { root.windows = root.windows.filter(x => x !== w); root.save() });
+        // (unless a running agent or command keeps its session: that layout stays for the next run)
+        w.closed.connect(() => {
+            root.windows = root.windows.filter(x => x !== w);
+            if (w.keptLayout !== "")
+                root.keptLayouts = root.keptLayouts.concat([w.keptLayout]);
+            root.save();
+        });
         return w;
     }
     // Bring back the windows saved by the last run (windows.json): panes attach to the sessions the daemon still has,
@@ -62,10 +68,12 @@ QtObject {
     // The layout of every open window, written when it changed (looked at every two seconds, so a burst of changes
     // makes one write)
     property string savedLayout: ""
+    // Layouts of closed windows whose agents or commands still run in the daemon
+    property var keptLayouts: []
     function save() {
         if (Instance.standalone())
             return;
-        const parts = root.windows.map(w => w.layoutJson()).filter(j => j !== "");
+        const parts = root.windows.map(w => w.layoutJson()).filter(j => j !== "").concat(root.keptLayouts);
         const text = "[" + parts.join(",") + "]";
         if (text !== root.savedLayout) {
             root.savedLayout = text;

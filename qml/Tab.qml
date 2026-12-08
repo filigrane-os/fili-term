@@ -95,6 +95,23 @@ Item {
         for (const v of leaves)
             v.closeSession();
     }
+    // A pane with an agent or a command running keeps its session when the window closes (the daemon holds it)
+    function keepOnClose(v) {
+        return v.agent !== "" || v.runningCommand() !== "";
+    }
+    // Close the idle shells only
+    function closeIdle() {
+        for (const v of leaves)
+            if (!keepOnClose(v))
+                v.closeSession();
+    }
+    // The saved layout of the panes that stay (splits collapse around the ones that go), null when none stays
+    function describeKept(n) {
+        if (n.view)
+            return keepOnClose(n.view) ? describe(n) : null;
+        const a = describeKept(n.a), b = describeKept(n.b);
+        return a && b ? { dir: n.dir, ratio: n.ratio, a: a, b: b } : (a || b);
+    }
     function focusActive() {
         if (active)
             active.forceActiveFocus();
