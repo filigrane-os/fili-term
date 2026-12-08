@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.16.0
+
+- Shift+click stretches the selection from where it began to the click (in programs that read the mouse too); held, the drag goes on from there.
+- The panes, their dividers, their tools and the preview of a pane being moved come from the kit (fili-ui 0.30.0: `FiliSplitView`, `FiliSplitDividers`, `FiliPaneTools`, `FiliPaneDrop`), shared with the other applications. Nothing changes on screen, but the grip's hover now matches the two buttons beside it.
+
 ## 3.15.0
 
 - A "+" after the last tab opens a new one.
