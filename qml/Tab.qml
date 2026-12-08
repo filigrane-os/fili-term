@@ -54,16 +54,21 @@ FiliSplitView {
     function startNew(props) {
         return start(newView(props));
     }
-    // The layout to keep (windows.json): leaves {session, cwd, name, active}, splits {dir, ratio, a, b}
+    // The layout to keep (windows.json): leaves {session, cwd, name, active, resume}, splits {dir, ratio, a, b}
     function describe(n) {
         if (n.view)
-            return { session: n.view.sessionId, cwd: n.view.cwd, name: n.view.paneName || "", active: n.view === active };
+            return { session: n.view.sessionId, cwd: n.view.cwd, name: n.view.paneName || "", active: n.view === active, resume: n.view.resumeLine() };
         return { dir: n.dir, ratio: n.ratio, a: describe(n.a), b: describe(n.b) };
     }
     // Bring a saved layout back: a pane attaches to its session when the daemon still has it (`live`: ids), else it is a
-    // fresh shell in the saved folder
+    // fresh shell in the saved folder, which resumes the agent conversation the pane had
     function restoreTree(saved, live) {
-        loadTree(saved, n => newView({ sessionId: live.indexOf(n.session) >= 0 ? n.session : 0, cwd: n.cwd || "", command: [], paneName: n.name || "" }));
+        const resume = JSON.parse(Aeroport.settingsJson()).resume_agents !== false;
+        loadTree(saved, n => {
+            const alive = live.indexOf(n.session) >= 0;
+            return newView({ sessionId: alive ? n.session : 0, cwd: n.cwd || "", command: [], paneName: n.name || "",
+                             resume: !alive && resume ? n.resume || "" : "" });
+        });
     }
     function closeAll() {
         for (const v of leaves)

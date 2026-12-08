@@ -170,6 +170,8 @@ pub mod qobject {
         #[qproperty(bool, search_active, cxx_name = "searchActive")]
         /// Name of the process in the foreground of the terminal ("zsh" at the prompt, "herdr", "nvim"…)
         #[qproperty(QString, foreground)]
+        /// Line that resumes the agent conversation of a restored pane, typed at its first prompt (see resume.rs)
+        #[qproperty(QString, resume)]
         /// A tab of herdr: the left button selects text even when the program takes the mouse
         #[qproperty(bool, select_first, cxx_name = "selectFirst")]
         /// Right click as herdr's client has it (a tab of herdr): the menu always, even when the program takes the mouse,
@@ -289,6 +291,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "agentReport"]
         fn agent_report(self: Pin<&mut TerminalView>, state: &QString, agent: &QString);
+        /// The line that resumes the pane's agent conversation ("" without one), for the saved layout
+        #[qinvokable]
+        #[cxx_name = "resumeLine"]
+        fn resume_line(self: &TerminalView) -> QString;
         /// Command line being run now ("" at a prompt), for the tab
         #[qinvokable]
         #[cxx_name = "runningCommand"]
@@ -784,6 +790,7 @@ pub struct TerminalViewRust {
     search_position: i32,
     search_active: bool,
     foreground: QString,
+    resume: QString,
     /// Process in the foreground (Integrate replaces a herdr client started by hand)
     foreground_pid: u32,
     shown_blocks: Vec<Shown>,
@@ -861,6 +868,7 @@ impl Default for TerminalViewRust {
             search_position: 0,
             search_active: false,
             foreground: QString::default(),
+            resume: QString::default(),
             foreground_pid: 0,
             block_info: HashMap::new(),
             requests: HashMap::new(),
@@ -1338,6 +1346,7 @@ impl qobject::TerminalView {
                 self.bell()
             }
             Message::Block(id, info) => {
+                let prompt = info.state == 0;
                 let on_screen = self.shown_blocks.iter().any(|b| b.id == id);
                 let was_running = self.block_info.get(&id).is_some_and(|b| b.state == 1);
                 let finished = (was_running && info.state == 2).then(|| {
@@ -1359,6 +1368,14 @@ impl qobject::TerminalView {
                     self.as_mut().mark_all();
                 }
                 self.as_mut().bump_blocks();
+                // The first prompt of a restored pane: the agent's conversation comes back
+                if prompt && !self.resume.is_empty() {
+                    let line = super::resume::claim(&self.resume.to_string());
+                    self.as_mut().set_resume(QString::default());
+                    if let Some(line) = line {
+                        self.as_mut().send_input(line.as_bytes());
+                    }
+                }
                 if let Some((command, exit, duration)) = finished {
                     self.command_finished(&command, exit, duration);
                 }
@@ -2716,6 +2733,15 @@ impl qobject::TerminalView {
             })
             .collect();
         QString::from(&format!("[{}]", items.join(",")))
+    }
+
+    fn resume_line(&self) -> QString {
+        // Not typed yet (the shell is starting): the next save keeps it
+        if !self.resume.is_empty() {
+            return self.resume.clone();
+        }
+        let claude = self.agent.to_string() == "claude";
+        QString::from(&claude.then(|| super::resume::line_of(self.foreground_pid)).flatten().unwrap_or_default())
     }
 
     fn running_command(&self) -> QString {
