@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.17.0
+
+- A restored pane that ran Claude Code resumes its conversation when its old session is gone (reboot, logout, daemon restarted): `claude --resume ID` at the first prompt, with the model and permission options of the first launch. `resume_agents = false` turns it off.
+
 ## 3.16.0
 
 - Shift+click stretches the selection from where it began to the click (in programs that read the mouse too); held, the drag goes on from there.
