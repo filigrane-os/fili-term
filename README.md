@@ -169,6 +169,10 @@ window is open (after a logout, a crash, a restart of the window process): the s
 names, each pane on its old session when the daemon still has it, else a new shell in its old folder. Closing a window
 on purpose forgets it. `restore = "never"` in fili-term.toml turns this off, `fili-term --new` skips it once.
 
+A new shell whose pane ran Claude Code resumes that conversation: `claude --resume ID` is typed at its first prompt (bash
+and zsh), with the `--model`, `--permission-mode` and `--dangerously-skip-permissions` of the first launch. No hook is
+needed. `resume_agents = false` in fili-term.toml turns this off.
+
 ## Integrated modes
 
 When the program runs in a tab: `herdr` typed in a terminal is integrated at once (the daemon reads the foreground
