@@ -443,6 +443,16 @@ Window {
         if (e && !t.zoomed)
             t.toggleZoom();
     }
+    // Beat of the dots of working agents: two steps shared by the whole window, never an animation. The session renders in
+    // software, so a fade redraws the window at every frame and took 30 to 140 % of a core while an agent worked.
+    property bool dim: false
+    Timer {
+        interval: 700
+        repeat: true
+        running: win.active
+        onTriggered: win.dim = !win.dim
+        onRunningChanged: if (!running) win.dim = false
+    }
     // Agents in panes (src/gui/agents.rs): each pane reads its agent's state once a second; someone watches a pane when
     // the window is active and shows it
     function watchedPane(v) {
@@ -1962,6 +1972,7 @@ Window {
     // Sidebar of herdr: workspaces, agents, the panes of the tab shown
     Sidebar {
         id: sidebar
+        dim: win.dim
         visible: win.sidebarShown
         anchors { left: parent.left; top: tabRow.visible ? tabRow.bottom : toolbarLine.bottom; bottom: debug.top }
         width: visible ? FiliTheme.sidebarWidth : 0
@@ -2253,13 +2264,7 @@ Window {
                         height: 6
                         radius: 3
                         color: nameChip.status === "blocked" ? FiliTheme.warning : nameChip.status === "working" ? FiliTheme.accentColor : FiliTheme.text
-                        SequentialAnimation on opacity {
-                            running: nameChip.status === "working" && win.active
-                            loops: Animation.Infinite
-                            onRunningChanged: if (!running) chipDot.opacity = 1
-                            NumberAnimation { from: 1; to: 0.35; duration: 700 }
-                            NumberAnimation { from: 0.35; to: 1; duration: 700 }
-                        }
+                        opacity: nameChip.status === "working" && win.dim ? 0.35 : 1
                     }
                     Text {
                         id: nameText
