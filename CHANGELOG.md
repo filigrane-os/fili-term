@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.17.1
+
+- The dots of working agents beat in two steps instead of fading: a focused window with agents at work took about a whole core (117 % measured), now 3 %.
+
 ## 3.17.0
 
 - A restored pane that ran Claude Code resumes its conversation when its old session is gone (reboot, logout, daemon restarted): `claude --resume ID` at the first prompt, with the model and permission options of the first launch. `resume_agents = false` turns it off.
