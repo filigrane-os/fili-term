@@ -11,6 +11,8 @@ Rectangle {
     id: side
     // State of the mode (JSON parsed), null without one
     property var mode: null
+    // Beat of the working dots, given by the window (Main.qml)
+    property bool dim: false
     // The way back to herdr's own interface is offered only in a mode (not for the workspaces of the window)
     property bool canLeave: true
     signal activated(string section, string id)
@@ -157,13 +159,7 @@ Rectangle {
                                 color: status === "idle" ? "transparent" : side.statusColor(status)
                                 border.width: status === "idle" ? FiliTheme.borderWidth : 0
                                 border.color: FiliTheme.muted
-                                SequentialAnimation on opacity {
-                                    running: dot.status === "working" && Window.window !== null && Window.window.active
-                                    loops: Animation.Infinite
-                                    onRunningChanged: if (!running) dot.opacity = 1
-                                    NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutQuad }
-                                    NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutQuad }
-                                }
+                                opacity: status === "working" && side.dim ? 0.35 : 1
                             }
                             Text {
                                 id: detail
