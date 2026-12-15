@@ -2274,7 +2274,7 @@ Window {
                 }
 
                 // Name of a pane of herdr (given in herdr, or its agent's) at its top right, when the tab has several:
-                // it steps aside while the pointer is over it
+                // faded over the text, full while the pointer is over it
                 Rectangle {
                     id: nameChip
                     // Its name: herdr's for a pane of herdr, the one given here (Rename Pane…) for the others, else its agent
@@ -2291,7 +2291,7 @@ Window {
                     color: FiliTheme.alpha(FiliTheme.backgroundDeep, 0.85)
                     border.width: FiliTheme.borderWidth
                     border.color: pane.v === win.view ? FiliTheme.accentColor : FiliTheme.border
-                    opacity: chipHover.containsMouse ? 0.15 : 1
+                    opacity: chipHover.containsMouse ? 1 : 0.3
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     // Same colours as the sidebar: waiting for you, working, finished
                     Rectangle {
@@ -2352,6 +2352,8 @@ Window {
                     color: zoomHover.containsMouse ? FiliTheme.alpha(FiliTheme.accentColor, 0.25) : FiliTheme.alpha(FiliTheme.backgroundDeep, 0.85)
                     border.width: FiliTheme.borderWidth
                     border.color: FiliTheme.accentColor
+                    opacity: zoomHover.containsMouse ? 1 : 0.3
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
                     Text {
                         id: zoomText
                         anchors.centerIn: parent
@@ -2463,6 +2465,10 @@ Window {
                         color: FiliTheme.background
                         border.width: FiliTheme.borderWidth
                         border.color: FiliTheme.border
+                        // Faded over the output, full while the pointer is on it
+                        opacity: blockBarOver.hovered ? 1 : 0.3
+                        Behavior on opacity { NumberAnimation { duration: 120 } }
+                        HoverHandler { id: blockBarOver }
                         Row {
                             id: barRow
                             anchors.centerIn: parent
