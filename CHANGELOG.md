@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.18.1
+
+- The pane tools, the block bar and the pane name are faded over the text, and opaque while the pointer is on them (fili-ui 0.41.0).
+
 ## 3.18.0
 
 - Closing a window asks first when something runs in it or when it holds several shells. A single idle shell still closes at once.
