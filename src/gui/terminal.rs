@@ -153,6 +153,7 @@ pub mod qobject {
         #[qproperty(i32, font_pixel_size, cxx_name = "fontPixelSize")]
         #[qproperty(i32, padding)]
         /// Extra pixels of height per line (half above the text, half below), so a block's hairline does not touch text
+        #[qproperty(bool, shift_enter_csi_u, cxx_name = "shiftEnterCsiU")]
         #[qproperty(i32, line_spacing, cxx_name = "lineSpacing")]
         #[qproperty(QString, title)]
         #[qproperty(i32, scroll_offset, cxx_name = "scrollOffset")]
@@ -746,6 +747,7 @@ pub struct TerminalViewRust {
     font_family: QString,
     font_pixel_size: i32,
     padding: i32,
+    shift_enter_csi_u: bool,
     line_spacing: i32,
     title: QString,
     scroll_offset: i32,
@@ -822,6 +824,7 @@ impl Default for TerminalViewRust {
             font_family: QString::from("JetBrains Mono"),
             font_pixel_size: 12,
             padding: 10,
+            shift_enter_csi_u: false,
             line_spacing: 0,
             title: QString::default(),
             scroll_offset: 0,
@@ -2060,7 +2063,7 @@ fn mods_of(m: KeyboardModifiers) -> u32 {
 }
 
 /// Bytes a key sends to the program
-fn key_bytes(k: i32, mods: u32, text: &str, app_cursor: bool) -> Vec<u8> {
+fn key_bytes(k: i32, mods: u32, text: &str, app_cursor: bool, shift_enter_csi_u: bool) -> Vec<u8> {
     let (shift, alt, ctrl) = (mods & key::SHIFT != 0, mods & key::ALT != 0, mods & key::CONTROL != 0);
     let m = 1 + shift as i32 + 2 * alt as i32 + 4 * ctrl as i32;
     let csi = |fin: &str, ss3: bool| -> Vec<u8> {
@@ -2075,6 +2078,7 @@ fn key_bytes(k: i32, mods: u32, text: &str, app_cursor: bool) -> Vec<u8> {
     let tilde =
         |n: i32| -> Vec<u8> { if m > 1 { format!("\x1b[{n};{m}~").into_bytes() } else { format!("\x1b[{n}~").into_bytes() } };
     let out: Vec<u8> = match k {
+        key::RETURN | key::ENTER if shift_enter_csi_u && shift && !ctrl && !alt => b"\x1b[13;2u".to_vec(),
         key::RETURN | key::ENTER => {
             if alt {
                 b"\x1b\r".to_vec()
@@ -2227,7 +2231,7 @@ impl qobject::TerminalView {
             self.paste();
             return;
         }
-        let out = key_bytes(k, mods, &e.text().to_string(), self.mode & mode::APP_CURSOR != 0);
+        let out = key_bytes(k, mods, &e.text().to_string(), self.mode & mode::APP_CURSOR != 0, self.shift_enter_csi_u);
         if out.is_empty() {
             e.as_mut().ignore();
             return;
@@ -2849,6 +2853,18 @@ impl qobject::TerminalView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shift_enter_is_distinct_only_when_enabled() {
+        use super::{key, key_bytes};
+        for k in [key::RETURN, key::ENTER] {
+            assert_eq!(key_bytes(k, key::SHIFT, "", false, false), b"\r");
+            assert_eq!(key_bytes(k, key::SHIFT, "", false, true), b"\x1b[13;2u");
+            assert_eq!(key_bytes(k, 0, "", false, true), b"\r");
+            assert_eq!(key_bytes(k, key::ALT | key::SHIFT, "", true, true), b"\x1b\r");
+            assert_eq!(key_bytes(k, key::CONTROL | key::SHIFT, "", true, true), b"\r");
+        }
+    }
+
     #[test]
     fn one_line_joins_wrapped_text() {
         assert_eq!(super::one_line("cargo build\n  --release\n  --locked\n"), "cargo build --release --locked");

@@ -1828,6 +1828,7 @@ Window {
             fontPixelSize: win.fontSize
             padding: win.settings.padding
             lineSpacing: win.settings.line_spacing
+            shiftEnterCsiU: win.settings.shift_enter_csi_u
             colors: win.terminalColors
             onExited: {
                 if (term.modeTerminal !== "" && modeClient.state !== "")
@@ -2880,6 +2881,7 @@ Window {
                     fontPixelSize: win.fontSize
                     padding: win.settings.padding
                     lineSpacing: win.settings.line_spacing
+                    shiftEnterCsiU: win.settings.shift_enter_csi_u
                     colors: win.terminalColors
                     onExited: win.closePopup()
                     Component.onCompleted: forceActiveFocus()
