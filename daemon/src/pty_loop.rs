@@ -1,8 +1,8 @@
 //! I/O loop of a session's pty: reads the shell's output into the terminal state, writes the keys to the shell.
 //!
-//! Adapted from alacritty_terminal's `event_loop.rs` (Apache-2.0, The Alacritty Project), whose parser cannot be told
-//! about the marks of the shell: here the bytes are scanned for them first (blocks::Scanner) and parsed up to each
-//! mark, which is then applied to the terminal (blocks::Blocks::apply) with the screen as it stands at that point.
+//! Adapted from `alacritty_terminal`'s `event_loop.rs` (Apache-2.0, The Alacritty Project), whose parser cannot be told
+//! about the marks of the shell: here the bytes are scanned for them first (`blocks::Scanner`) and parsed up to each
+//! mark, which is then applied to the terminal (`blocks::Blocks::apply`) with the screen as it stands at that point.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -25,7 +25,7 @@ use crate::blocks::{Blocks, Mark, Scanner};
 const READ_BUFFER_SIZE: usize = 0x10_0000;
 /// Max bytes read while the terminal is locked.
 const MAX_LOCKED_READ: usize = u16::MAX as usize;
-/// Poller keys of alacritty_terminal's unix pty (`tty::unix`, crate-private there).
+/// Poller keys of `alacritty_terminal`'s unix pty (`tty::unix`, crate-private there).
 const PTY_READ_WRITE_TOKEN: usize = 0;
 const PTY_CHILD_EVENT_TOKEN: usize = 1;
 
@@ -58,7 +58,7 @@ pub struct PtyLoop<U: EventListener> {
     terminal: Arc<FairMutex<Term<U>>>,
     blocks: Arc<Mutex<Blocks>>,
     events: U,
-    /// The first ESC[?1049h still to drop (NEW_PRIMARY_SCREEN)
+    /// The first ESC[?1049h still to drop (`NEW_PRIMARY_SCREEN`)
     drop_alt_screen: bool,
 }
 
@@ -211,6 +211,8 @@ impl<U: EventListener + Send + 'static> PtyLoop<U> {
         Ok(())
     }
 
+    // polling's register is unsafe (the source must be deregistered before it is closed): this function keeps that promise
+    #[allow(unsafe_code)]
     pub fn spawn(mut self) {
         std::thread::Builder::new()
             .name("pty".into())
@@ -258,14 +260,14 @@ impl<U: EventListener + Send + 'static> PtyLoop<U> {
                                 if event.is_interrupt() {
                                     continue;
                                 }
-                                if event.readable {
-                                    if let Err(err) = self.pty_read(&mut state, &mut buf) {
-                                        // EIO when the shell hung up: the child event follows
-                                        if err.raw_os_error() == Some(libc::EIO) {
-                                            continue;
-                                        }
-                                        break 'event_loop;
+                                if event.readable
+                                    && let Err(err) = self.pty_read(&mut state, &mut buf)
+                                {
+                                    // EIO when the shell hung up: the child event follows
+                                    if err.raw_os_error() == Some(libc::EIO) {
+                                        continue;
                                     }
+                                    break 'event_loop;
                                 }
                                 if event.writable && self.pty_write(&mut state).is_err() {
                                     break 'event_loop;

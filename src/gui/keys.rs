@@ -7,7 +7,7 @@
 //! find = ""                           # no shortcut
 //! ```
 //!
-//! The result is a JSON list [{"action": "new-tab", "keys": ["Ctrl+Shift+T"]}] for Main.qml (Qt key sequence names;
+//! The result is a JSON list `[{"action": "new-tab", "keys": ["Ctrl+Shift+T"]}]` for Main.qml (Qt key sequence names;
 //! Meta is the Super key).
 use super::theme::{Val, parse_sections};
 
@@ -170,7 +170,7 @@ pub fn resolve(text: &str) -> Vec<(String, Vec<String>)> {
     for (action, keys) in DEFAULT {
         let mut value = if preset == "none" { "" } else { keys }.to_string();
         if let Some((_, k)) = over.iter().find(|(a, _)| a == action) {
-            value = k.clone();
+            value.clone_from(k);
         }
         if let Some(v) = user.and_then(|u| u.get(*action)) {
             value = match v {

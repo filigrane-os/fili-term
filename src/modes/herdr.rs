@@ -45,6 +45,8 @@ const EVENTS: &[&str] = &[
 const SETTLE: Duration = Duration::from_millis(60);
 const TIMEOUT: Duration = Duration::from_secs(3);
 
+// the signature every mode shares (modes/mod.rs picks one by name and hands it the channel)
+#[allow(clippy::needless_pass_by_value)]
 pub fn run(ctx: Ctx, rx: Receiver<In>) {
     let mut adapter = Adapter { ctx, generation: 0, sub: None, panes: BTreeSet::new(), statuses: None, shown: String::new() };
     adapter.main(&rx);
@@ -82,7 +84,7 @@ impl Requests {
         Ok(Requests { path: path.clone(), next: 1 })
     }
 
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    fn call(&mut self, method: &str, params: &Value) -> Result<Value, String> {
         let id = format!("fili-term:{}", self.next);
         self.next += 1;
         let mut stream = UnixStream::connect(&self.path).map_err(|e| e.to_string())?;
@@ -112,22 +114,19 @@ impl Requests {
 impl Adapter {
     fn main(&mut self, rx: &Receiver<In>) {
         loop {
-            match Requests::connect(&self.ctx.socket) {
-                Ok(mut req) => {
-                    if !self.connected(&mut req, rx) {
-                        return;
-                    }
+            if let Ok(mut req) = Requests::connect(&self.ctx.socket) {
+                if !self.connected(&mut req, rx) {
+                    return;
                 }
-                Err(_) => {
-                    let (message, args) = self.ctx.waiting();
-                    self.shown.clear();
-                    self.ctx.publish(format!(
-                        "{{\"kind\":\"herdr\",\"title\":{},\"connected\":false,\"message\":{},\"messageArgs\":{},\"tabs\":[],\"sections\":[]}}",
-                        quote(&self.ctx.title()),
-                        quote(&message),
-                        serde_json::Value::from(args)
-                    ));
-                }
+            } else {
+                let (message, args) = self.ctx.waiting();
+                self.shown.clear();
+                self.ctx.publish(format!(
+                    "{{\"kind\":\"herdr\",\"title\":{},\"connected\":false,\"message\":{},\"messageArgs\":{},\"tabs\":[],\"sections\":[]}}",
+                    quote(&self.ctx.title()),
+                    quote(&message),
+                    serde_json::Value::from(args)
+                ));
             }
             self.close_events();
             // Again in a moment (the server starting with its client, or restarting)
@@ -145,16 +144,16 @@ impl Adapter {
     /// Serve one connection to herdr; false when the mode stops
     fn connected(&mut self, req: &mut Requests, rx: &Receiver<In>) -> bool {
         // Subscribe first, then the snapshot: nothing falls between the two
-        let snapshot = match req.call("session.snapshot", json!({})) {
+        let snapshot = match req.call("session.snapshot", &json!({})) {
             Ok(s) => s,
-            Err(e) => return self.failed(&e),
+            Err(e) => return Self::failed(&e),
         };
         if let Err(e) = self.subscribe(&panes_of(&snapshot["snapshot"])) {
-            return self.failed(&e.to_string());
+            return Self::failed(&e.to_string());
         }
-        match req.call("session.snapshot", json!({})) {
+        match req.call("session.snapshot", &json!({})) {
             Ok(s) => self.show(&s["snapshot"]),
-            Err(e) => return self.failed(&e),
+            Err(e) => return Self::failed(&e),
         }
         let mut dirty: Option<Instant> = None;
         loop {
@@ -175,7 +174,7 @@ impl Adapter {
                 Err(RecvTimeoutError::Timeout) => {
                     // A periodic look as well: a lost event must not leave a stale sidebar
                     dirty = None;
-                    let Ok(snapshot) = req.call("session.snapshot", json!({})) else { return true };
+                    let Ok(snapshot) = req.call("session.snapshot", &json!({})) else { return true };
                     let snapshot = &snapshot["snapshot"];
                     let panes = panes_of(snapshot);
                     if panes != self.panes && self.subscribe(&panes).is_err() {
@@ -188,7 +187,7 @@ impl Adapter {
     }
 
     /// A connection that broke: said on the daemon's error output, tried again
-    fn failed(&self, e: &str) -> bool {
+    fn failed(e: &str) -> bool {
         eprintln!("fili-term-daemon: herdr: {e}");
         true
     }
@@ -231,7 +230,7 @@ impl Adapter {
             }
         })?;
         self.sub = Some(stream);
-        self.panes = panes.clone();
+        self.panes.clone_from(panes);
         Ok(())
     }
 
@@ -250,7 +249,7 @@ impl Adapter {
             ("close-tab", _) => ("tab.close", json!({"tab_id": id})),
             ("rename-tab", _) => ("tab.rename", json!({"tab_id": id, "label": label().ok_or("empty name")?})),
             ("new-tab", _) => {
-                let snapshot = req.call("session.snapshot", json!({}))?;
+                let snapshot = req.call("session.snapshot", &json!({}))?;
                 let ws = snapshot["snapshot"]["focused_workspace_id"].clone();
                 ("tab.create", json!({"workspace_id": ws, "focus": true}))
             }
@@ -263,7 +262,7 @@ impl Adapter {
             }
             // Worktrees of a workspace's repository: listed for the menu, a new one on a branch, one opened, one removed
             ("worktrees", _) => {
-                let r = req.call("worktree.list", json!({"workspace_id": id}))?;
+                let r = req.call("worktree.list", &json!({"workspace_id": id}))?;
                 self.ctx.reply(json!({"op": "worktrees", "id": id, "items": r["worktrees"]}).to_string());
                 return Ok(());
             }
@@ -291,7 +290,7 @@ impl Adapter {
             ("edit-scrollback", _) => ("pane.edit_scrollback", json!({"pane_id": id})),
             // A custom command of type "pane": a pane beside, whose shell becomes the command (it closes when it ends)
             ("run-pane", _) => {
-                let r = req.call("pane.split", json!({"target_pane_id": id, "direction": "right", "focus": true}))?;
+                let r = req.call("pane.split", &json!({"target_pane_id": id, "direction": "right", "focus": true}))?;
                 let pane = find_pane_id(&r).ok_or("herdr gave no new pane")?;
                 let command = a["command"].as_str().unwrap_or("");
                 ("pane.send_text", json!({"pane_id": pane, "text": format!("exec sh -c {}\n", shell_quote(command))}))
@@ -305,7 +304,7 @@ impl Adapter {
             ("rename", "agents") => ("agent.rename", json!({"target": id, "name": label()})),
             (op, section) => return Err(format!("unknown action {op} {section}")),
         };
-        req.call(method, params).map(|_| ())
+        req.call(method, &params).map(|_| ())
     }
 
     /// State for the window, and notices for the agents that need the user
@@ -313,7 +312,7 @@ impl Adapter {
         let (state, statuses, notices) = state_of(snap, self.statuses.as_ref(), &self.ctx.title());
         self.statuses = Some(statuses);
         if state != self.shown {
-            self.shown = state.clone();
+            self.shown.clone_from(&state);
             self.ctx.publish(state);
         }
         for n in notices {
@@ -409,15 +408,14 @@ pub fn right_click_pass(config: &str) -> i32 {
     0
 }
 
-/// herdr's config file: HERDR_CONFIG_PATH, else config.toml in its folder of the configuration
+/// herdr's config file: `HERDR_CONFIG_PATH`, else config.toml in its folder of the configuration
 pub fn config_path() -> PathBuf {
     if let Some(p) = std::env::var_os("HERDR_CONFIG_PATH").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);
     }
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|c| !c.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config"));
+        .map_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config"), PathBuf::from);
     base.join("herdr").join("config.toml")
 }
 
@@ -468,9 +466,7 @@ fn qt_key(spec: &str) -> Option<String> {
     };
     let name = if !named.is_empty() {
         named.to_string()
-    } else if k.len() > 1 && k.starts_with('f') && k[1..].parse::<u8>().is_ok() {
-        k.to_ascii_uppercase()
-    } else if k.chars().count() == 1 {
+    } else if (k.len() > 1 && k.starts_with('f') && k[1..].parse::<u8>().is_ok()) || k.chars().count() == 1 {
         k.to_ascii_uppercase()
     } else {
         return None;
@@ -500,7 +496,7 @@ fn qt_binding(binding: &str, prefix: &str) -> Vec<(Option<u32>, String)> {
     qt_key(rest).map(|k| vec![(None, format!("{lead}{k}"))]).unwrap_or_default()
 }
 
-/// herdr's bindings for the window, JSON [{"action": "new_tab", "keys": ["Ctrl+B, C"]}, {"action": "switch_tab:1", …}]:
+/// herdr's bindings for the window, JSON `[{"action": "new_tab", "keys": ["Ctrl+B, C"]}, {"action": "switch_tab:1", …}]`:
 /// the defaults, then the `[keys]` section of herdr's config (an empty value unbinds)
 pub fn keys_json(config: &str) -> String {
     let mut section = String::new();
@@ -514,10 +510,10 @@ pub fn keys_json(config: &str) -> String {
             section = line.trim_matches(|c| c == '[' || c == ']').trim().to_string();
             continue;
         }
-        if section == "keys" {
-            if let Some((k, v)) = line.split_once('=') {
-                set.insert(k.trim().to_string(), v.trim().trim_matches('"').to_string());
-            }
+        if section == "keys"
+            && let Some((k, v)) = line.split_once('=')
+        {
+            set.insert(k.trim().to_string(), v.trim().trim_matches('"').to_string());
         }
     }
     let commands = commands(config);
@@ -584,7 +580,7 @@ pub fn commands(config: &str) -> Vec<Value> {
             Value::String(rest.split('"').next().unwrap_or("").to_string())
         } else {
             let bare = v.split('#').next().unwrap_or("").trim();
-            bare.parse::<i64>().map(Value::from).unwrap_or_else(|_| Value::String(bare.to_string()))
+            bare.parse::<i64>().map_or_else(|_| Value::String(bare.to_string()), Value::from)
         };
         if let Some(last) = out.last_mut() {
             last.insert(k.trim().to_string(), value);
@@ -607,7 +603,7 @@ pub fn valid_ssh_target(t: &str) -> bool {
 }
 
 /// The machines of `herdr machine list --json`, whatever shape it has: a list, or an object holding one; each entry gives
-/// its SSH target (ssh, target, ssh_target, destination, host) and optionally a label (label, name) and a session
+/// its SSH target (ssh, target, `ssh_target`, destination, host) and optionally a label (label, name) and a session
 pub fn parse_machine_list(json: &str) -> Vec<Machine> {
     let Ok(v) = serde_json::from_str::<Value>(json) else { return Vec::new() };
     let list = match &v {
@@ -683,22 +679,22 @@ pub fn target_for(pid: Option<u32>) -> Option<Target> {
         .and_then(|p| std::fs::read(format!("/proc/{p}/cmdline")).ok())
         .map(|b| b.split(|c| *c == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect())
         .unwrap_or_default();
-    let env: HashMap<String, String> = pid
-        .and_then(|p| std::fs::read(format!("/proc/{p}/environ")).ok())
-        .map(|b| {
+    let env: HashMap<String, String> = pid.and_then(|p| std::fs::read(format!("/proc/{p}/environ")).ok()).map_or_else(
+        || std::env::vars().collect(),
+        |b| {
             b.split(|c| *c == 0)
                 .filter_map(|kv| {
                     let kv = String::from_utf8_lossy(kv);
                     kv.split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))
                 })
                 .collect()
-        })
-        .unwrap_or_else(|| std::env::vars().collect());
+        },
+    );
     target(&args, &env)
 }
 
 /// Where a herdr client connects, from its arguments and environment (herdr's order: `--session NAME`,
-/// HERDR_SOCKET_PATH, HERDR_SESSION, then the default session; `--remote TARGET` for a server through SSH)
+/// `HERDR_SOCKET_PATH`, `HERDR_SESSION`, then the default session; `--remote TARGET` for a server through SSH)
 fn target(args: &[String], env: &HashMap<String, String>) -> Option<Target> {
     let mut session: Option<String> = None;
     let mut remote: Option<String> = None;
@@ -726,8 +722,7 @@ fn target(args: &[String], env: &HashMap<String, String>) -> Option<Target> {
     let config = env
         .get("XDG_CONFIG_HOME")
         .filter(|c| !c.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env.get("HOME").cloned().unwrap_or_default()).join(".config"))
+        .map_or_else(|| PathBuf::from(env.get("HOME").cloned().unwrap_or_default()).join(".config"), PathBuf::from)
         .join("herdr");
     Some(Target::Local(match session {
         Some(name) => config.join("sessions").join(name).join("herdr.sock"),
@@ -736,29 +731,13 @@ fn target(args: &[String], env: &HashMap<String, String>) -> Option<Target> {
 }
 
 /// A tab's layout as a tree for the window: a split {dir, ratio, path, a, b} (path: the booleans herdr's
-/// layout.set_split_ratio wants, true for the second child) or a pane (one of `items`, with its terminal). herdr gives
+/// `layout.set_split_ratio` wants, true for the second child) or a pane (one of `items`, with its terminal). herdr gives
 /// the splits flat, named split_<n>_<path> ("root" for the top one, "0"/"1" per level), and the panes by rectangle:
 /// a pane goes where the middle of its rectangle falls.
 fn layout_tree(layout: &Value, items: &[Value]) -> Value {
-    let empty = Vec::new();
-    let mut splits: HashMap<String, &Value> = HashMap::new();
-    for sp in layout["splits"].as_array().unwrap_or(&empty) {
-        let id = sp["id"].as_str().unwrap_or("");
-        let path = id.rsplit('_').next().unwrap_or("");
-        splits.insert(if path == "root" { String::new() } else { path.to_string() }, sp);
-    }
-    let rects: Vec<(&str, f64, f64)> = layout["panes"]
-        .as_array()
-        .unwrap_or(&empty)
-        .iter()
-        .filter_map(|p| {
-            let r = &p["rect"];
-            let mid = |a: &str, b: &str| r[a].as_f64().unwrap_or(0.0) + r[b].as_f64().unwrap_or(0.0) / 2.0;
-            Some((p["pane_id"].as_str()?, mid("x", "width"), mid("y", "height")))
-        })
-        .collect();
-    let item = |id: &str| items.iter().find(|i| i["id"] == id).cloned().unwrap_or_else(|| json!({"id": id}));
     // The region of a path: its rectangle cut by the splits above it
+    // the four numbers are a rectangle (x, y, width, height), passed down the recursion with the tables it reads
+    #[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
     fn build(
         path: &str,
         x: f64,
@@ -794,13 +773,31 @@ fn layout_tree(layout: &Value, items: &[Value]) -> Value {
             None => Value::Null,
         }
     }
+    let empty = Vec::new();
+    let mut splits: HashMap<String, &Value> = HashMap::new();
+    for sp in layout["splits"].as_array().unwrap_or(&empty) {
+        let id = sp["id"].as_str().unwrap_or("");
+        let path = id.rsplit('_').next().unwrap_or("");
+        splits.insert(if path == "root" { String::new() } else { path.to_string() }, sp);
+    }
+    let rects: Vec<(&str, f64, f64)> = layout["panes"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter_map(|p| {
+            let r = &p["rect"];
+            let mid = |a: &str, b: &str| r[a].as_f64().unwrap_or(0.0) + r[b].as_f64().unwrap_or(0.0) / 2.0;
+            Some((p["pane_id"].as_str()?, mid("x", "width"), mid("y", "height")))
+        })
+        .collect();
+    let item = |id: &str| items.iter().find(|i| i["id"] == id).cloned().unwrap_or_else(|| json!({"id": id}));
     let area = &layout["area"];
     let f = |k: &str| area[k].as_f64().unwrap_or(0.0);
     let tree = build("", f("x"), f("y"), f("width").max(1.0), f("height").max(1.0), &splits, &rects, &item);
     if tree.is_null() { items.first().cloned().unwrap_or(Value::Null) } else { tree }
 }
 
-/// The pane id in an answer of herdr (pane.split: {"pane": {"pane_id"}} or deeper)
+/// The pane id in an answer of herdr (pane.split: `{"pane": {"pane_id"}}` or deeper)
 fn find_pane_id(v: &Value) -> Option<String> {
     if let Some(id) = v["pane"]["pane_id"].as_str() {
         return Some(id.to_string());
@@ -830,7 +827,7 @@ fn text(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
 
-/// Name of an agent: what herdr shows (display_agent), else the agent's program, its name, its title
+/// Name of an agent: what herdr shows (`display_agent`), else the agent's program, its name, its title
 fn agent_label(a: &Value) -> String {
     text(&a["display_agent"])
         .or_else(|| text(&a["agent"]))
@@ -841,6 +838,8 @@ fn agent_label(a: &Value) -> String {
 }
 
 /// (state JSON, status per agent, notices) from a `session.snapshot`
+// reads the whole snapshot in one pass (tabs, panes, agents, notices)
+#[allow(clippy::too_many_lines)]
 fn state_of(
     snap: &Value,
     before: Option<&HashMap<String, String>>,
@@ -940,7 +939,7 @@ fn state_of(
                 "id": w["workspace_id"], "label": text(&w["label"]).map_or_else(|| w["number"].to_string(), str::to_string),
                 "detail": w["tab_count"].as_u64().filter(|n| *n > 1).map(|n| n.to_string()).unwrap_or_default(),
                 "status": w["agent_status"], "active": w["workspace_id"] == focused_ws,
-                "indent": if linked(w) && ordered.iter().any(|m| !linked(m) && repo(m) == repo(w)) { 1 } else { 0 },
+                "indent": i32::from(linked(w) && ordered.iter().any(|m| !linked(m) && repo(m) == repo(w))),
                 "repo": w["worktree"].is_object(), "linked": linked(w), "group": group,
             })
         })
@@ -960,7 +959,7 @@ fn state_of(
             let label = agent_label(a);
             let place = ws_label.get(a["workspace_id"].as_str().unwrap_or("")).copied().unwrap_or("");
             if let Some(before) = before {
-                let was = before.get(pane).map(String::as_str).unwrap_or("");
+                let was = before.get(pane).map_or("", String::as_str);
                 let wants = (status == "blocked" && was != "blocked") || (status == "done" && was == "working");
                 if wants {
                     notices.push(json!({"kind": status, "agent": label, "place": place}).to_string());
@@ -990,7 +989,7 @@ mod tests {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
     fn args(a: &[&str]) -> Vec<String> {
-        a.iter().map(|s| s.to_string()).collect()
+        a.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]
@@ -1096,7 +1095,7 @@ mod tests {
             // The end of the connection, as herdr sees it
             stream.set_read_timeout(Some(TIMEOUT)).unwrap();
             line.clear();
-            reader.read_line(&mut line).map(|n| n == 0).unwrap_or(false)
+            reader.read_line(&mut line).is_ok_and(|n| n == 0)
         });
         let mut adapter = Adapter { ctx, generation: 0, sub: None, panes: BTreeSet::new(), statuses: None, shown: String::new() };
         adapter.subscribe(&BTreeSet::new()).unwrap();

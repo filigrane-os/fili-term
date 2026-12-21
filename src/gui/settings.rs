@@ -13,8 +13,8 @@ pub const RESTORE: &[&str] = &["always", "never"];
 pub const MODES: &[&str] = &["herdr"];
 pub const MODE_POLICIES: &[&str] = &["ask", "auto", "off"];
 
-/// The settings as JSON for the QML: {"font_size": 12, "padding": 10, "line_spacing": 0, "notify_after": 10,
-/// "window_buttons": true, "restore": "always", "modes": {"herdr": "auto"}}
+/// The settings as JSON for the QML: {"`font_size"`: 12, "padding": 10, "`line_spacing"`: 0, "`notify_after"`: 10,
+/// "`window_buttons"`: true, "restore": "always", "modes": {"herdr": "auto"}}
 pub fn json_from(text: &str) -> String {
     let sections = parse_sections(text);
     let top = sections.get("");
@@ -102,6 +102,8 @@ pub fn set_mode_policy(kind: &str, policy: &str) -> std::io::Result<()> {
 
 /// A custom command (`[[commands]]` of fili-term.toml): run by a key or from the Commands menu
 #[derive(Debug, PartialEq)]
+// the fields are the keys of a [[commands]] table, `command` included
+#[allow(clippy::struct_field_names)]
 pub struct Command {
     pub keys: Vec<String>,
     pub name: String,
@@ -124,8 +126,7 @@ fn command_value(v: &str) -> String {
             match c {
                 '"' => break,
                 '\\' => match chars.next() {
-                    Some('n') => out.push(' '),
-                    Some('t') => out.push(' '),
+                    Some('n' | 't') => out.push(' '),
                     Some(o) => out.push(o),
                     None => break,
                 },
@@ -153,12 +154,10 @@ pub fn tables_from(text: &str, name: &str) -> Vec<std::collections::BTreeMap<Str
         if line.starts_with('[') {
             inside = line.split('#').next().unwrap_or("").replace(' ', "") == header;
             if inside {
-                tables.push(Default::default());
+                tables.push(std::collections::BTreeMap::default());
             }
-        } else if inside {
-            if let (Some((k, v)), Some(t)) = (line.split_once('='), tables.last_mut()) {
-                t.insert(k.trim().to_string(), command_value(v));
-            }
+        } else if inside && let (Some((k, v)), Some(t)) = (line.split_once('='), tables.last_mut()) {
+            t.insert(k.trim().to_string(), command_value(v));
         }
     }
     tables

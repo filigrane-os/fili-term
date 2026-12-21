@@ -16,7 +16,7 @@ impl Foreground {
         // The name is in parentheses and may hold spaces: the fields start after the last ')'
         let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
         let tpgid: i64 = fields.get(5)?.parse().ok()?;
-        let pid = if tpgid > 0 { tpgid as u32 } else { shell };
+        let pid = u32::try_from(tpgid).ok().filter(|&p| p > 0).unwrap_or(shell);
         let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?.trim().to_string();
         Some(Foreground { pid, name })
     }

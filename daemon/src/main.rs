@@ -11,6 +11,10 @@ mod logs;
 mod pty_loop;
 mod search;
 mod session;
+// The FFI calls of the shared logs and proto (local time, uid); the daemon uses none of the rest
+#[allow(unsafe_code, dead_code)]
+#[path = "../../src/sys.rs"]
+mod sys;
 
 fn main() {
     std::process::exit(session::run());

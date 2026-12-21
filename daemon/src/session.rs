@@ -1,11 +1,15 @@
-//! Session daemon: owns the ptys and the terminal state (alacritty_terminal), outlives the windows.
+//! Session daemon: owns the ptys and the terminal state (`alacritty_terminal`), outlives the windows.
 //!
 //! One thread accepts connections on `$XDG_RUNTIME_DIR/fili-term/daemon.sock`; each connection is attached to one
 //! session and gets a reader thread (input, resize, scroll) and a writer thread (frames). A frame carries the damaged
 //! lines of the visible screen; the writer sends the next one only after the window acknowledged the previous, so a
 //! flood of output (`cat` of a big file) costs the window one frame per paint, never a queue.
+// Grid coordinates: lines (i32 in alacritty, negative in the scrollback), columns and sizes (u16 on the wire, usize
+// in the grid), always bounded by the screen and the scrollback
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -53,6 +57,8 @@ impl Dimensions for Size {
 
 /// What happened in a session since the writer last looked.
 #[derive(Default)]
+// one flag per kind of change the writer has to send
+#[allow(clippy::struct_excessive_bools)]
 struct Pending {
     dirty: bool,
     title: Option<String>,
@@ -84,7 +90,7 @@ impl Shared {
     }
     fn send(&self, msg: Msg) {
         if let Some(s) = self.sender.get() {
-            let _ = s.send(msg);
+            let () = s.send(msg);
         }
     }
 }
@@ -124,8 +130,24 @@ impl EventListener for Listener {
 /// dark palette of Filigrane until it sent them.
 fn palette_rgb(window: Option<[u32; 18]>, index: usize) -> Rgb {
     const DARK: [u32; 18] = [
-        0x2d3744, 0xc98f93, 0xa3bfa8, 0xd2bf92, 0x9dbbd6, 0xb3a8c9, 0x95c0c6, 0xa9b8c8, 0x5f7894, 0xd9a5a9, 0xb8d0bc, 0xe0d0a8,
-        0xb9d0e4, 0xc6bdd8, 0xadd2d7, 0xdbe7f4, 0xdbe7f4, 0x1c222b,
+        0x002d_3744,
+        0x00c9_8f93,
+        0x00a3_bfa8,
+        0x00d2_bf92,
+        0x009d_bbd6,
+        0x00b3_a8c9,
+        0x0095_c0c6,
+        0x00a9_b8c8,
+        0x005f_7894,
+        0x00d9_a5a9,
+        0x00b8_d0bc,
+        0x00e0_d0a8,
+        0x00b9_d0e4,
+        0x00c6_bdd8,
+        0x00ad_d2d7,
+        0x00db_e7f4,
+        0x00db_e7f4,
+        0x001c_222b,
     ];
     let p = window.unwrap_or(DARK);
     let v = match index {
@@ -178,10 +200,7 @@ pub fn run() -> i32 {
     tty::setup_env();
     write_shell_integration();
     // The shells must not inherit the variables of whoever started the daemon's window
-    for var in ["QT_QPA_PLATFORMTHEME", "QT_QUICK_BACKEND", "FILI_TERM_TRACE"] {
-        // SAFETY: single thread at this point
-        unsafe { std::env::remove_var(var) };
-    }
+    take_out_of_env(&["QT_QPA_PLATFORMTHEME", "QT_QUICK_BACKEND", "FILI_TERM_TRACE"]);
     let daemon = Arc::new(Daemon { next_id: AtomicU32::new(1), ..Default::default() });
     {
         let daemon = daemon.clone();
@@ -196,6 +215,8 @@ pub fn run() -> i32 {
     0
 }
 
+// the dispatch of the requests of a client, one arm each
+#[allow(clippy::too_many_lines)]
 fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream) -> io::Result<()> {
     let (kind, payload) = proto::read_msg(&mut stream)?;
     let mut r = Reader::new(&payload);
@@ -203,9 +224,9 @@ fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream) -> io::Result<()> {
         proto::NEW => {
             let size = read_size(&mut r)?;
             let cwd = r.string()?;
-            let argc = r.u8()?;
-            let mut argv = Vec::new();
-            for _ in 0..argc {
+            let count = r.u8()?;
+            let mut argv = Vec::with_capacity(usize::from(count));
+            for _ in 0..count {
                 argv.push(r.string()?);
             }
             let options = r.u8().unwrap_or(0);
@@ -230,7 +251,7 @@ fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream) -> io::Result<()> {
             };
             // Typed, not run: the user reads it and presses Enter; several lines arrive as one paste
             let bracketed = session.term.lock().mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
-            let text = String::from_utf8_lossy(text).replace("\x1b", "");
+            let text = String::from_utf8_lossy(text).replace('\x1b', "");
             let bytes = if bracketed { format!("\x1b[200~{text}\x1b[201~") } else { text.replace('\n', "\r") };
             session.shared.send(Msg::Input(bytes.into_bytes().into()));
             return proto::write_msg(&mut stream, proto::TEXT, b"");
@@ -247,14 +268,13 @@ fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream) -> io::Result<()> {
             };
             let term = session.term.lock();
             let blocks = session.blocks.lock().unwrap();
-            let answer = match what {
-                0 => Ok(blocks.json()),
-                _ => {
-                    let block = if block == 0 { blocks.last_command().map_or(0, |b| b.id) } else { block };
-                    match blocks.lines_of(&term, block) {
-                        Some((start, output, end)) => Ok(blocks::text(&term, if what == 1 { output } else { start }, end)),
-                        None => Err(format!("no block {block} on the screen or in the history")),
-                    }
+            let answer = if what == 0 {
+                Ok(blocks.json())
+            } else {
+                let block = if block == 0 { blocks.last_command().map_or(0, |b| b.id) } else { block };
+                match blocks.lines_of(&term, block) {
+                    Some((start, output, end)) => Ok(blocks::text(&term, if what == 1 { output } else { start }, end)),
+                    None => Err(format!("no block {block} on the screen or in the history")),
                 }
             };
             drop((term, blocks));
@@ -271,10 +291,10 @@ fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream) -> io::Result<()> {
             let mut text = String::new();
             let sessions = daemon.sessions.lock().unwrap();
             let mut ids: Vec<_> = sessions.keys().copied().collect();
-            ids.sort();
+            ids.sort_unstable();
             for id in ids {
                 let s = &sessions[&id];
-                text.push_str(&format!("{id}\t{}s\t{}\n", s.started.elapsed().as_secs(), s.command));
+                let _ = writeln!(text, "{id}\t{}s\t{}", s.started.elapsed().as_secs(), s.command);
             }
             return proto::write_msg(&mut stream, proto::TEXT, text.as_bytes());
         }
@@ -335,15 +355,12 @@ fn spawn(daemon: &Daemon, size: WindowSize, cwd: String, argv: Vec<String>, prim
     env.insert("FILI_TERM_SESSION".to_string(), id.to_string());
     // The user's shell gets the integration (marks of prompts and commands); a command given on the line does not
     let argv = if argv.is_empty() { with_integration(&command, &mut env) } else { argv };
-    let shell = argv.split_first().map(|(p, a)| tty::Shell::new(p.clone(), a.to_vec()));
-    let options = tty::Options {
-        shell,
-        working_directory: Some(PathBuf::from(cwd)).filter(|p| p.is_dir()),
-        drain_on_exit: true,
-        env,
-        ..Default::default()
-    };
-    let pty = tty::new(&options, size, id as u64)?;
+    // the program and its arguments move into the shell: argv is not used after
+    let mut words = argv.into_iter();
+    let shell = words.next().map(|program| tty::Shell::new(program, words.collect()));
+    let options =
+        tty::Options { shell, working_directory: Some(PathBuf::from(cwd)).filter(|p| p.is_dir()), drain_on_exit: true, env };
+    let pty = tty::new(&options, size, u64::from(id))?;
     let shell = pty.child().id();
     let shared = Arc::new(Shared {
         pending: Mutex::new(Pending::default()),
@@ -374,6 +391,8 @@ fn spawn(daemon: &Daemon, size: WindowSize, cwd: String, argv: Vec<String>, prim
     Ok(session)
 }
 
+// the loop of a client's input, one arm per message
+#[allow(clippy::too_many_lines)]
 fn read_input(
     session: &Session,
     stream: &mut UnixStream,
@@ -505,6 +524,8 @@ fn read_input(
     }
 }
 
+// the loop that turns the damage of the screen into frames, in one piece to keep its timing readable
+#[allow(clippy::too_many_lines)]
 fn write_frames(
     daemon: &Daemon,
     session: &Session,
@@ -514,7 +535,7 @@ fn write_frames(
     closed: &AtomicBool,
 ) -> io::Result<()> {
     let mut full = true;
-    let mut last = Instant::now() - FRAME_INTERVAL;
+    let mut last = Instant::now().checked_sub(FRAME_INTERVAL).unwrap_or_else(Instant::now);
     // Version of the block table the window has seen (0: all of it is sent first)
     let mut seen = 0u64;
     let mut seen_cwd = 0u64;
@@ -555,7 +576,7 @@ fn write_frames(
         // Coalesce: everything that arrives within one frame interval goes in one frame
         let since = last.elapsed();
         if since < FRAME_INTERVAL {
-            std::thread::sleep(FRAME_INTERVAL - since);
+            std::thread::sleep(FRAME_INTERVAL.saturating_sub(since));
         }
         session.shared.pending.lock().unwrap().dirty = false;
         let mut out = Vec::new();
@@ -591,7 +612,7 @@ fn write_frames(
                 let mut b = Vec::new();
                 proto::put_u32(&mut b, state.0);
                 proto::put_u32(&mut b, state.1);
-                b.push(state.2 as u8);
+                b.push(u8::from(state.2));
                 write_into(&mut out, proto::SEARCH_STATE, &b);
             }
             encode_frame(&mut term, &blocks, search.as_ref(), full)
@@ -662,11 +683,11 @@ fn write_into(out: &mut Vec<u8>, kind: u8, payload: &[u8]) {
 /// dim fg), `0x02000000 | n` for an index of the 256-colour palette. Colours redefined by the program (OSC 4) are
 /// sent resolved.
 fn color(c: Color, colors: &Colors) -> u32 {
-    let rgb = |v: &Rgb| (v.r as u32) << 16 | (v.g as u32) << 8 | v.b as u32;
+    let rgb = |v: &Rgb| u32::from(v.r) << 16 | u32::from(v.g) << 8 | u32::from(v.b);
     match c {
         Color::Spec(v) => rgb(&v),
-        Color::Indexed(i) => colors[i as usize].as_ref().map(rgb).unwrap_or(0x0200_0000 | i as u32),
-        Color::Named(n) => colors[n].as_ref().map(rgb).unwrap_or(0x0100_0000 | n as u32),
+        Color::Indexed(i) => colors[usize::from(i)].as_ref().map_or(0x0200_0000 | u32::from(i), rgb),
+        Color::Named(n) => colors[n].as_ref().map_or(0x0100_0000 | n as u32, rgb),
     }
 }
 
@@ -716,7 +737,7 @@ fn encode_frame(term: &mut Term<Listener>, blocks: &Blocks, search: Option<&Sear
     out.push(shape);
     proto::put_u32(&mut out, offset as u32);
     proto::put_u32(&mut out, grid.history_size() as u32);
-    out.push((lines.len() == rows) as u8);
+    out.push(u8::from(lines.len() == rows));
     proto::put_u16(&mut out, lines.len() as u16);
     for &line in &lines {
         proto::put_u16(&mut out, line as u16);
@@ -755,7 +776,7 @@ fn encode_frame(term: &mut Term<Listener>, blocks: &Blocks, search: Option<&Sear
         proto::put_u16(&mut out, row);
         proto::put_u16(&mut out, from);
         proto::put_u16(&mut out, to);
-        out.push(current as u8);
+        out.push(u8::from(current));
     }
     out
 }
@@ -769,11 +790,11 @@ fn encode_block(b: &blocks::Block) -> Vec<u8> {
         State::Done => 2,
     });
     proto::put_i32(&mut out, b.exit.unwrap_or(i32::MIN));
-    proto::put_u32(&mut out, b.duration.map_or(u32::MAX, |d| d.as_millis().min(u32::MAX as u128 - 1) as u32));
+    proto::put_u32(&mut out, b.duration.map_or(u32::MAX, |d| d.as_millis().min(u128::from(u32::MAX) - 1) as u32));
     proto::put_string(&mut out, &b.command);
     proto::put_string(&mut out, &b.cwd);
     // Added after the first version of the message: a window that does not know it stops reading before it
-    proto::put_u32(&mut out, b.started_at.map_or(u32::MAX, |t| t.min(u32::MAX as u64 - 1) as u32));
+    proto::put_u32(&mut out, b.started_at.map_or(u32::MAX, |t| t.min(u64::from(u32::MAX) - 1) as u32));
     out
 }
 
@@ -814,5 +835,14 @@ fn with_integration(shell: &str, env: &mut HashMap<String, String>) -> Vec<Strin
         }
         "bash" => vec![shell.into(), "--rcfile".into(), dir.join("fili-term.bash").to_string_lossy().into_owned()],
         _ => Vec::new(),
+    }
+}
+
+/// Removes variables from the environment of the daemon, which its shells inherit.
+#[allow(unsafe_code)]
+fn take_out_of_env(vars: &[&str]) {
+    for var in vars {
+        // SAFETY: called at start, before the daemon starts any thread: nothing reads the environment at the same time
+        unsafe { std::env::remove_var(var) };
     }
 }
