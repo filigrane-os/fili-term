@@ -8,7 +8,7 @@ use std::io::{self, Read, Write};
 
 // Window → daemon
 /// New session: u16 cols, u16 rows, u16 cell width, u16 cell height, string cwd, u8 argc, argc × string, then an
-/// optional u8 of options (NEW_PRIMARY_SCREEN).
+/// optional u8 of options (`NEW_PRIMARY_SCREEN`).
 pub const NEW: u8 = 1;
 /// Option of NEW: the first switch to the alternate screen is ignored, so that a client drawing a whole screen (herdr's
 /// terminal attach) draws on the main one, above the history printed before it
@@ -61,8 +61,8 @@ pub const BELL: u8 = 14;
 pub const CLIPBOARD: u8 = 15;
 /// Plain text answer (LIST): raw UTF-8.
 pub const TEXT: u8 = 16;
-/// A command block changed: u32 id, u8 state (0 prompt, 1 running, 2 done), i32 exit status (i32::MIN: none),
-/// u32 duration in ms (u32::MAX: none), string command line, string working directory.
+/// A command block changed: u32 id, u8 state (0 prompt, 1 running, 2 done), i32 exit status (`i32::MIN`: none),
+/// u32 duration in ms (`u32::MAX`: none), string command line, string working directory.
 pub const BLOCK: u8 = 17;
 /// Working directory of the shell (OSC 7): string.
 pub const CWD: u8 = 18;
@@ -90,7 +90,8 @@ pub fn read_msg(r: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
 
 pub fn write_msg(w: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {
     let mut out = Vec::with_capacity(payload.len() + 5);
-    out.extend_from_slice(&(payload.len() as u32 + 1).to_le_bytes());
+    let len = u32::try_from(payload.len() + 1).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "message too long"))?;
+    out.extend_from_slice(&len.to_le_bytes());
     out.push(kind);
     out.extend_from_slice(payload);
     w.write_all(&out)
@@ -145,15 +146,14 @@ pub fn put_i32(out: &mut Vec<u8>, v: i32) {
 }
 pub fn put_string(out: &mut Vec<u8>, s: &str) {
     let b = &s.as_bytes()[..s.len().min(u16::MAX as usize)];
-    put_u16(out, b.len() as u16);
+    put_u16(out, u16::try_from(b.len()).unwrap_or(u16::MAX));
     out.extend_from_slice(b);
 }
 
 /// Path of the daemon's socket: `$XDG_RUNTIME_DIR/fili-term/daemon.sock`.
 pub fn runtime_dir() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("fili-term-{}", unsafe { libc::getuid() })));
+        .map_or_else(|| std::env::temp_dir().join(format!("fili-term-{}", crate::sys::uid())), std::path::PathBuf::from);
     base.join("fili-term")
 }
 

@@ -1,15 +1,19 @@
 //! Command blocks: the shell marks its prompts and commands (OSC 133, shell/fili-term.zsh and .bash), the daemon
 //! records each command as a block (command line, working directory, exit status, duration).
 //!
-//! alacritty_terminal ignores OSC 133, so the pty loop (pty_loop.rs) scans the bytes for it before parsing them and
+//! `alacritty_terminal` ignores OSC 133, so the pty loop (`pty_loop.rs`) scans the bytes for it before parsing them and
 //! applies each mark at its exact place in the stream, with the screen as the shell left it.
 //!
 //! Where a block starts is written in the grid itself: the first cell of the block's first line (the prompt) carries
 //! a flag bit alacritty does not use (`MARK`) and the block id in its underline colour (drawn only for underlined
 //! text, never sent to the window). The mark moves with its line: history, reflow on resize, clear of the screen or
 //! of the history; positions kept on the side would drift. The table holds the rest, by id.
+// Grid coordinates: lines (i32 in alacritty, negative in the scrollback) and columns (usize), bounded by the screen
+// and the scrollback
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::EventListener;
@@ -90,7 +94,7 @@ pub struct Visible {
 }
 
 fn abs<T: EventListener>(term: &Term<T>, line: Line) -> i64 {
-    term.grid().history_size() as i64 + line.0 as i64
+    term.grid().history_size() as i64 + i64::from(line.0)
 }
 
 fn line_of<T: EventListener>(term: &Term<T>, abs: i64) -> Line {
@@ -109,7 +113,7 @@ fn mark_of(cell: &Cell) -> Option<u32> {
         return None;
     }
     match cell.underline_color() {
-        Some(Color::Spec(c)) => Some((c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32),
+        Some(Color::Spec(c)) => Some(u32::from(c.r) << 16 | u32::from(c.g) << 8 | u32::from(c.b)),
         _ => None,
     }
 }
@@ -120,15 +124,12 @@ fn mark_at<T: EventListener>(term: &Term<T>, line: Line) -> Option<u32> {
 
 fn set_mark<T: EventListener>(term: &mut Term<T>, line: Line, id: Option<u32>) {
     let cell = &mut term.grid_mut()[line][Column(0)];
-    match id {
-        Some(id) => {
-            cell.flags.insert(MARK);
-            cell.set_underline_color(Some(id_color(id)));
-        }
-        None => {
-            cell.flags.remove(MARK);
-            cell.set_underline_color(None);
-        }
+    if let Some(id) = id {
+        cell.flags.insert(MARK);
+        cell.set_underline_color(Some(id_color(id)));
+    } else {
+        cell.flags.remove(MARK);
+        cell.set_underline_color(None);
     }
 }
 
@@ -248,6 +249,8 @@ impl Blocks {
         self.list.back_mut().filter(|b| b.state == state)
     }
 
+    // one arm per kind of mark (prompt, command, output, end), each with its own bookkeeping
+    #[allow(clippy::too_many_lines)]
     pub fn apply<T: EventListener>(&mut self, term: &mut Term<T>, mark: Mark) {
         if let Mark::Cwd(dir) = mark {
             if dir == self.cwd {
@@ -290,7 +293,7 @@ impl Blocks {
             }
             Mark::Input => {
                 let Some(id) = self.current_mut(State::Prompt).map(|b| b.id) else { return };
-                let start = self.prompt_line.map(|a| line_of(term, a)).unwrap_or(cursor.line).min(cursor.line);
+                let start = self.prompt_line.map_or(cursor.line, |a| line_of(term, a)).min(cursor.line);
                 // One mark per block: the one of an earlier drawing of the prompt goes
                 let mut l = cursor.line.0;
                 while l >= (cursor.line.0 - NEAR).max(topmost(term)) {
@@ -453,6 +456,8 @@ const MAX_OSC: usize = 64 * 1024;
 
 impl Scanner {
     /// Scans `bytes`; `found(end, mark)` gets each mark with the offset just after it.
+    // the table of a state machine, read state by state: merging equal arms across states would scatter it
+    #[allow(clippy::match_same_arms)]
     pub fn feed(&mut self, bytes: &[u8], mut found: impl FnMut(usize, Mark)) {
         for (i, &b) in bytes.iter().enumerate() {
             self.state = match (self.state, b) {
@@ -520,7 +525,9 @@ fn json_string(s: &str) -> String {
         match c {
             '"' => o.push_str("\\\""),
             '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(o, "\\u{:04x}", c as u32);
+            }
             c => o.push(c),
         }
     }

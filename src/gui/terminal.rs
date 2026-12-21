@@ -1,11 +1,15 @@
-//! TerminalView (QML: `TerminalView {}` in Fili.Term): one terminal session painted with QPainter.
+//! `TerminalView` (QML: `TerminalView {}` in Fili.Term): one terminal session painted with `QPainter`.
 //!
 //! The session lives in the daemon (daemon/src/session.rs); this item receives the damaged lines of the screen over
 //! the daemon's socket, paints those lines, and sends keys, mouse reports, size and scroll requests back. A reader
 //! thread parses the daemon's messages and hands them to the Qt thread; frames are acknowledged once painted, so the
 //! daemon never sends faster than the window paints.
+// Pixel and cell geometry: rows, columns, pixels and colours move between u16, i32, usize and f64 all the time,
+// always in ranges a screen bounds (thousands at most)
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::os::unix::net::UnixStream;
 use std::pin::Pin;
 use std::time::Instant;
@@ -413,7 +417,7 @@ pub mod qobject {
 
 use qobject::InputMethodQuery;
 
-/// QClipboard::Mode, a class-nested enum cxx cannot declare itself: same layout (an int), named by its C++ path
+/// `QClipboard::Mode`, a class-nested enum cxx cannot declare itself: same layout (an int), named by its C++ path
 #[repr(transparent)]
 #[derive(Clone, Copy)]
 pub struct ClipboardMode(i32);
@@ -476,13 +480,27 @@ impl Default for Pal {
     fn default() -> Self {
         Self {
             ansi: [
-                0x2d3744, 0xc98f93, 0xa3bfa8, 0xd2bf92, 0x9dbbd6, 0xb3a8c9, 0x95c0c6, 0xa9b8c8, 0x5f7894, 0xd9a5a9, 0xb8d0bc,
-                0xe0d0a8, 0xb9d0e4, 0xc6bdd8, 0xadd2d7, 0xdbe7f4,
+                0x002d_3744,
+                0x00c9_8f93,
+                0x00a3_bfa8,
+                0x00d2_bf92,
+                0x009d_bbd6,
+                0x00b3_a8c9,
+                0x0095_c0c6,
+                0x00a9_b8c8,
+                0x005f_7894,
+                0x00d9_a5a9,
+                0x00b8_d0bc,
+                0x00e0_d0a8,
+                0x00b9_d0e4,
+                0x00c6_bdd8,
+                0x00ad_d2d7,
+                0x00db_e7f4,
             ],
-            fg: 0xdbe7f4,
-            bg: 0x1c222b,
-            selection: 0x3c4858,
-            cursor: 0xdbe7f4,
+            fg: 0x00db_e7f4,
+            bg: 0x001c_222b,
+            selection: 0x003c_4858,
+            cursor: 0x00db_e7f4,
         }
     }
 }
@@ -495,7 +513,7 @@ impl Pal {
             let h = c.strip_prefix('#')?;
             let v = u32::from_str_radix(h, 16).ok()?;
             match h.len() {
-                3 => Some(((v >> 8 & 0xf) * 0x11) << 16 | ((v >> 4 & 0xf) * 0x11) << 8 | (v & 0xf) * 0x11),
+                3 => Some(((((v >> 8) & 0xf) * 0x11) << 16) | ((((v >> 4) & 0xf) * 0x11) << 8) | ((v & 0xf) * 0x11)),
                 6 | 8 => Some(v & 0xff_ffff),
                 _ => None,
             }
@@ -540,9 +558,11 @@ fn rgb(v: u32) -> QColor {
 }
 
 /// a over b by t (0: b, 1: a)
+// the usual names of a blend: the colours, the weight and the channels
+#[allow(clippy::many_single_char_names)]
 fn mix(a: u32, b: u32, t: f64) -> u32 {
     let c = |s: u32| {
-        let (x, y) = ((a >> s & 0xff) as f64, (b >> s & 0xff) as f64);
+        let (x, y) = (f64::from(a >> s & 0xff), f64::from(b >> s & 0xff));
         ((x * t + y * (1.0 - t)).round() as u32 & 0xff) << s
     };
     c(16) | c(8) | c(0)
@@ -569,7 +589,9 @@ pub(crate) fn json_string(s: &str) -> String {
         match c {
             '"' => o.push_str("\\\""),
             '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(o, "\\u{:04x}", c as u32);
+            }
             c => o.push(c),
         }
     }
@@ -635,6 +657,9 @@ struct Pos {
     line: i32,
 }
 
+/// A line of a frame: its number, its cells and the hyperlinks in it (column, address)
+type FrameLine = (usize, Vec<Cell>, Vec<(usize, String)>);
+
 /// A FRAME message decoded by the reader thread
 struct Frame {
     cols: usize,
@@ -645,7 +670,7 @@ struct Frame {
     cursor_shape: u8,
     offset: i32,
     history: i32,
-    lines: Vec<(usize, Vec<Cell>, Vec<(usize, String)>)>,
+    lines: Vec<FrameLine>,
     blocks: Vec<Shown>,
     found: Vec<Found>,
 }
@@ -659,7 +684,7 @@ struct Found {
     current: bool,
 }
 
-/// A command block on screen (rows of the view; start may be above it, output is i32::MIN when there is none)
+/// A command block on screen (rows of the view; start may be above it, output is `i32::MIN` when there is none)
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Shown {
     start: i32,
@@ -722,6 +747,8 @@ pub struct Fonts {
     metrics: cxx::UniquePtr<qobject::QFontMetricsF>,
 }
 
+// the state of the item as QML sees it: each flag is a property
+#[allow(clippy::struct_excessive_bools)]
 pub struct TerminalViewRust {
     alt_screen: bool,
     cell_height: i32,
@@ -879,7 +906,7 @@ impl Default for TerminalViewRust {
             cell_height: 15,
             agent: QString::default(),
             agent_state: QString::default(),
-            tracker: Default::default(),
+            tracker: super::agents::Tracker::default(),
             reported_agent: String::new(),
             reported_pid: 0,
             quiet_at: std::cell::Cell::new(None),
@@ -892,15 +919,15 @@ impl cxx_qt::Constructor<()> for qobject::TerminalView {
     type NewArguments = ();
     type InitializeArguments = ();
 
-    fn route_arguments(_: ()) -> ((), (), ()) {
+    fn route_arguments((): ()) -> ((), (), ()) {
         ((), (), ())
     }
 
-    fn new(_: ()) -> TerminalViewRust {
+    fn new((): ()) -> TerminalViewRust {
         TerminalViewRust::default()
     }
 
-    fn initialize(mut self: Pin<&mut Self>, _: ()) {
+    fn initialize(mut self: Pin<&mut Self>, (): ()) {
         // Input method: enabled by the ImEnabled answer of input_method_query (QQuickItem::Flag is out of cxx's reach)
         let mut all = MouseButtons::from(MouseButton::LeftButton);
         all.set_flag(MouseButton::RightButton, true).set_flag(MouseButton::MiddleButton, true);
@@ -919,8 +946,8 @@ impl cxx_qt::Constructor<()> for qobject::TerminalView {
             .release();
         self.as_mut().set_active_focus_on_tab(true);
         self.as_mut().measure();
-        self.as_mut().on_font_family_changed(|v| v.measure()).release();
-        self.as_mut().on_font_pixel_size_changed(|v| v.measure()).release();
+        self.as_mut().on_font_family_changed(qobject::TerminalView::measure).release();
+        self.as_mut().on_font_pixel_size_changed(qobject::TerminalView::measure).release();
         self.as_mut()
             .on_padding_changed(|mut v| {
                 if v.as_mut().compute_grid() {
@@ -939,7 +966,7 @@ fn put16(b: &mut Vec<u8>, v: usize) {
 }
 
 /// Reader thread: daemon messages → Qt thread
-fn read_loop(mut stream: UnixStream, thread: cxx_qt::CxxQtThread<qobject::TerminalView>) {
+fn read_loop(mut stream: UnixStream, thread: &cxx_qt::CxxQtThread<qobject::TerminalView>) {
     loop {
         let msg = match proto::read_msg(&mut stream) {
             Ok((kind, payload)) => match decode(kind, &payload) {
@@ -1001,8 +1028,8 @@ fn decode_frame(r: &mut Reader<'_>) -> std::io::Result<Frame> {
     let cols = r.u16()? as usize;
     let rows = r.u16()? as usize;
     let mode = r.u32()?;
-    let cursor_col = r.u16()? as i32;
-    let cursor_line = r.u16()? as i16 as i32;
+    let cursor_col = i32::from(r.u16()?);
+    let cursor_line = i32::from(r.u16()? as i16);
     let cursor_shape = r.u8()?;
     let offset = r.u32()? as i32;
     let history = r.u32()? as i32;
@@ -1042,7 +1069,7 @@ fn decode_frame(r: &mut Reader<'_>) -> std::io::Result<Frame> {
     let mut found = Vec::new();
     if let Ok(n) = r.u16() {
         for _ in 0..n {
-            let (row, from, to) = (r.u16()? as i32, r.u16()? as i32, r.u16()? as i32);
+            let (row, from, to) = (i32::from(r.u16()?), i32::from(r.u16()?), i32::from(r.u16()?));
             found.push(Found { row, from, to, current: r.u8()? != 0 });
         }
     }
@@ -1071,7 +1098,10 @@ fn clipboard_text(mode: ClipboardMode) -> String {
 /// The address around character `i` of a logical line (characters with their row and column): `http(s)://`, `ftp://`,
 /// `file://` or `www.` up to the next space or quote, without the punctuation that ends a sentence. Also the cells to
 /// underline, one span (row, first column, last column) per row.
-fn url_in(chars: &[(char, i32, i32)], i: usize) -> Option<(String, Vec<(i32, i32, i32)>)> {
+/// A link found on the screen: its address and the runs it covers (line, first column, last column)
+type UrlSpans = (String, Vec<(i32, i32, i32)>);
+
+fn url_in(chars: &[(char, i32, i32)], i: usize) -> Option<UrlSpans> {
     let ends = |c: char| c <= ' ' || "\"'`<>|{}^\\".contains(c);
     if ends(chars[i].0) {
         return None;
@@ -1296,7 +1326,7 @@ impl qobject::TerminalView {
         } else {
             b.extend(self.size_payload());
             proto::put_string(&mut b, &self.cwd.to_string());
-            let argv: Vec<String> = self.command.iter().map(|s| s.to_string()).take(255).collect();
+            let argv: Vec<String> = self.command.iter().map(std::string::ToString::to_string).take(255).collect();
             b.push(argv.len() as u8);
             for a in &argv {
                 proto::put_string(&mut b, a);
@@ -1306,7 +1336,7 @@ impl qobject::TerminalView {
         }
         let Ok(reader) = stream.try_clone() else { return };
         let thread = self.qt_thread();
-        std::thread::spawn(move || read_loop(reader, thread));
+        std::thread::spawn(move || read_loop(reader, &thread));
         self.as_mut().rust_mut().conn = Some(Conn(stream));
         self.send_palette();
     }
@@ -1325,6 +1355,8 @@ impl qobject::TerminalView {
         self.as_mut().set_blocks_revision(r);
     }
 
+    // one arm per message of the daemon
+    #[allow(clippy::too_many_lines)]
     fn handle(mut self: Pin<&mut Self>, msg: Message) {
         match msg {
             Message::Session(id) => self.set_session_id(id as i32),
@@ -1337,13 +1369,13 @@ impl qobject::TerminalView {
                     }
                     r.tracker.output(Instant::now());
                 }
-                self.apply_frame(f)
+                self.apply_frame(f);
             }
             Message::Title(t) => self.set_title(QString::from(&t)),
             Message::Clipboard(t) => set_clipboard_text(&t, ClipboardMode::Clipboard),
             Message::Bell => {
                 self.as_mut().rust_mut().tracker.bell(Instant::now());
-                self.bell()
+                self.bell();
             }
             Message::Block(id, info) => {
                 let prompt = info.state == 0;
@@ -1536,8 +1568,8 @@ impl qobject::TerminalView {
         let cw = advance.round().max(1.0) as i32;
         let spacing = self.line_spacing.clamp(0, 24);
         let ch = height.ceil().max(1.0) as i32 + spacing;
-        let height = height + spacing as f64;
-        font.set_letter_spacing(QFontSpacingType::AbsoluteSpacing, cw as f64 - advance);
+        let height = height + f64::from(spacing);
+        font.set_letter_spacing(QFontSpacingType::AbsoluteSpacing, f64::from(cw) - advance);
         let mut bold = font.clone();
         bold.set_bold(true);
         let mut italic = font.clone();
@@ -1549,7 +1581,7 @@ impl qobject::TerminalView {
             r.cw = cw;
             r.ch = ch;
             r.cell_height = ch;
-            r.ascent = (ascent + (ch as f64 - height) / 2.0).round() as i32;
+            r.ascent = (ascent + (f64::from(ch) - height) / 2.0).round() as i32;
             let metrics = qobject::font_metrics_new(&font);
             r.fonts = Some(Fonts { faces: [font, bold, italic, bold_italic], metrics });
             r.in_font.clear();
@@ -1561,9 +1593,9 @@ impl qobject::TerminalView {
     }
 
     fn compute_grid(mut self: Pin<&mut Self>) -> bool {
-        let pad = self.padding as f64;
-        let cols = (((self.width() - 2.0 * pad) / self.cw as f64) as usize).max(2);
-        let rows = (((self.height() - 2.0 * pad) / self.ch as f64) as usize).max(1);
+        let pad = f64::from(self.padding);
+        let cols = (((self.width() - 2.0 * pad) / f64::from(self.cw)) as usize).max(2);
+        let rows = (((self.height() - 2.0 * pad) / f64::from(self.ch)) as usize).max(1);
         if cols == self.want_cols && rows == self.want_rows {
             return false;
         }
@@ -1662,6 +1694,8 @@ impl qobject::TerminalView {
         self.as_mut().rust_mut().fonts = Some(fonts);
     }
 
+    // the painter, the pen and the cell coordinates keep the short names of the drawing code; one pass over a line
+    #[allow(clippy::many_single_char_names, clippy::too_many_lines)]
     fn paint_line_with(mut self: Pin<&mut Self>, p: &mut Pin<&mut cxx_qt_lib::QPainter>, line: i32, fonts: &Fonts) {
         let (pad, cw, ch, ascent, cols) = (self.padding, self.cw, self.ch, self.ascent, self.cols);
         let y = pad + line * ch;
@@ -1677,9 +1711,9 @@ impl qobject::TerminalView {
                 end += 1;
             }
             if bg != self.pal.bg {
-                let x0 = if col == 0 { 0.0 } else { (pad + col as i32 * cw) as f64 };
-                let x1 = if end == cols { width } else { (pad + end as i32 * cw) as f64 };
-                p.as_mut().fill_rect(&QRectF::new(x0, y as f64, x1 - x0, ch as f64), &rgb(bg));
+                let x0 = if col == 0 { 0.0 } else { f64::from(pad + col as i32 * cw) };
+                let x1 = if end == cols { width } else { f64::from(pad + end as i32 * cw) };
+                p.as_mut().fill_rect(&QRectF::new(x0, f64::from(y), x1 - x0, f64::from(ch)), &rgb(bg));
             }
             col = end;
         }
@@ -1690,7 +1724,7 @@ impl qobject::TerminalView {
         let mut run_fg = 0u32;
         let mut run_style = 0u16;
         let font_for = |style: u16| -> &QFont {
-            &fonts.faces[(style & flags::BOLD != 0) as usize + 2 * (style & flags::ITALIC != 0) as usize]
+            &fonts.faces[usize::from(style & flags::BOLD != 0) + 2 * usize::from(style & flags::ITALIC != 0)]
         };
         let flush = |p: &mut Pin<&mut cxx_qt_lib::QPainter>, run: &mut String, start: usize, fg: u32, style: u16| {
             if run.is_empty() {
@@ -1723,7 +1757,7 @@ impl qobject::TerminalView {
                 let text = QString::from(text.as_str());
                 let font = font_for(style);
                 let advance = fonts.metrics.horizontal_advance(&text, -1);
-                let w = if wide { 2 * cw } else { cw } as f64;
+                let w = f64::from(if wide { 2 * cw } else { cw });
                 let x = pad + col as i32 * cw + ((w - advance) / 2.0).round() as i32;
                 p.as_mut().set_font(font);
                 p.as_mut().set_pen(&QPen::from(&rgb(fg)));
@@ -1750,15 +1784,15 @@ impl qobject::TerminalView {
                 continue;
             }
             let fg = rgb(self.cell_colors(line, col).0);
-            let x = (pad + col as i32 * cw) as f64;
+            let x = f64::from(pad + col as i32 * cw);
             if c.flags & flags::ALL_UNDERLINES != 0 || linked {
-                p.as_mut().fill_rect(&QRectF::new(x, (y + ascent + 2) as f64, cw as f64, 1.0), &fg);
+                p.as_mut().fill_rect(&QRectF::new(x, f64::from(y + ascent + 2), f64::from(cw), 1.0), &fg);
                 if c.flags & flags::DOUBLE_UNDERLINE != 0 {
-                    p.as_mut().fill_rect(&QRectF::new(x, (y + ascent + 4) as f64, cw as f64, 1.0), &fg);
+                    p.as_mut().fill_rect(&QRectF::new(x, f64::from(y + ascent + 4), f64::from(cw), 1.0), &fg);
                 }
             }
             if c.flags & flags::STRIKEOUT != 0 {
-                p.as_mut().fill_rect(&QRectF::new(x, (y + ch / 2) as f64, cw as f64, 1.0), &fg);
+                p.as_mut().fill_rect(&QRectF::new(x, f64::from(y + ch / 2), f64::from(cw), 1.0), &fg);
             }
         }
 
@@ -1773,18 +1807,18 @@ impl qobject::TerminalView {
             let fg = rgb(self.pal.cursor);
             if !self.focused || self.cur_shape == 4 {
                 p.as_mut().set_pen(&QPen::from(&fg));
-                p.as_mut().draw_rect_f(&QRectF::new(x as f64 + 0.5, y as f64 + 0.5, (w - 1) as f64, (ch - 1) as f64));
+                p.as_mut().draw_rect_f(&QRectF::new(f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(w - 1), f64::from(ch - 1)));
             } else if self.cur_shape == 1 {
-                p.as_mut().fill_rect(&QRectF::new(x as f64, y as f64, w as f64, ch as f64), &fg);
+                p.as_mut().fill_rect(&QRectF::new(f64::from(x), f64::from(y), f64::from(w), f64::from(ch)), &fg);
                 if c.c != ' ' && c.c != '\0' {
                     p.as_mut().set_font(font_for(c.flags & (flags::BOLD | flags::ITALIC)));
                     p.as_mut().set_pen(&QPen::from(&rgb(self.pal.bg)));
                     p.as_mut().draw_text(&QPoint::new(x, y + ascent), &QString::from(c.c.to_string().as_str()));
                 }
             } else if self.cur_shape == 2 {
-                p.as_mut().fill_rect(&QRectF::new(x as f64, (y + ch - 2) as f64, w as f64, 2.0), &fg);
+                p.as_mut().fill_rect(&QRectF::new(f64::from(x), f64::from(y + ch - 2), f64::from(w), 2.0), &fg);
             } else if self.cur_shape == 3 {
-                p.as_mut().fill_rect(&QRectF::new(x as f64, y as f64, 2.0, ch as f64), &fg);
+                p.as_mut().fill_rect(&QRectF::new(f64::from(x), f64::from(y), 2.0, f64::from(ch)), &fg);
             }
         }
 
@@ -1792,12 +1826,12 @@ impl qobject::TerminalView {
         if line == self.cur_line && !self.preedit.is_empty() {
             let text = QString::from(self.preedit.as_str());
             let w = fonts.metrics.horizontal_advance(&text, -1);
-            let x = (pad + self.cur_col * cw) as f64;
-            p.as_mut().fill_rect(&QRectF::new(x, y as f64, w, ch as f64), &rgb(self.pal.bg));
+            let x = f64::from(pad + self.cur_col * cw);
+            p.as_mut().fill_rect(&QRectF::new(x, f64::from(y), w, f64::from(ch)), &rgb(self.pal.bg));
             p.as_mut().set_font(&fonts.faces[0]);
             p.as_mut().set_pen(&QPen::from(&rgb(self.pal.fg)));
             p.as_mut().draw_text(&QPoint::new(x as i32, y + ascent), &text);
-            p.as_mut().fill_rect(&QRectF::new(x, (y + ascent + 2) as f64, w, 1.0), &rgb(self.pal.fg));
+            p.as_mut().fill_rect(&QRectF::new(x, f64::from(y + ascent + 2), w, 1.0), &rgb(self.pal.fg));
         }
     }
 
@@ -1805,7 +1839,7 @@ impl qobject::TerminalView {
     /// or after it failed (red), and at the right of its first row how it ended (status when not 0, time from a second)
     fn paint_blocks(self: Pin<&mut Self>, p: &mut Pin<&mut cxx_qt_lib::QPainter>, line: i32, fonts: &Fonts) {
         let (pad, cw, ch, ascent, cols) = (self.padding, self.cw, self.ch, self.ascent, self.cols);
-        let y = (pad + line * ch) as f64;
+        let y = f64::from(pad + line * ch);
         let width = self.width();
         for b in &self.shown_blocks {
             if line < b.start || line > b.end {
@@ -1825,8 +1859,8 @@ impl qobject::TerminalView {
             if pad >= 6 && (info.state == 1 || failed) {
                 let color = if failed { self.pal.ansi[1] } else { self.pal.cursor };
                 let top = if line == b.start { y + 3.0 } else { y };
-                let bottom = if line == b.end { y + ch as f64 - 2.0 } else { y + ch as f64 };
-                p.as_mut().fill_rect(&QRectF::new((pad / 2 - 1) as f64, top, 2.0, bottom - top), &rgb(color));
+                let bottom = if line == b.end { y + f64::from(ch) - 2.0 } else { y + f64::from(ch) };
+                p.as_mut().fill_rect(&QRectF::new(f64::from(pad / 2 - 1), top, 2.0, bottom - top), &rgb(color));
             }
             if line != b.start || info.state != 2 || info.command.is_empty() {
                 continue;
@@ -1946,13 +1980,13 @@ impl qobject::TerminalView {
         proto::put_i32(&mut m, b.line - history);
         proto::put_u16(&mut m, b.col as u16);
         // Block: the daemon cuts the same columns out of each line (an older daemon ignores the byte: the text in between)
-        m.push(self.sel_block as u8);
+        m.push(u8::from(self.sel_block));
         self.send(proto::TEXT_LINES, &m);
     }
 
     /// Address under a cell: `http(s)://`, `ftp://`, `file://` or `www.` up to the next space or quote, across the rows
     /// the program wrapped, without the punctuation that ends a sentence. Also the cells to underline.
-    fn url_at(&self, at: Pos) -> Option<(String, Vec<(i32, i32, i32)>)> {
+    fn url_at(&self, at: Pos) -> Option<UrlSpans> {
         if self.cells.is_empty() || at.line < 0 || at.line >= self.rows as i32 {
             return None;
         }
@@ -1981,10 +2015,10 @@ impl qobject::TerminalView {
     }
 
     fn cell_at(&self, pos: &QPointF) -> Pos {
-        let pad = self.padding as f64;
+        let pad = f64::from(self.padding);
         Pos {
-            col: (((pos.x() - pad) / self.cw as f64) as i32).clamp(0, (self.cols as i32 - 1).max(0)),
-            line: (((pos.y() - pad) / self.ch as f64) as i32).clamp(0, (self.rows as i32 - 1).max(0)),
+            col: (((pos.x() - pad) / f64::from(self.cw)) as i32).clamp(0, (self.cols as i32 - 1).max(0)),
+            line: (((pos.y() - pad) / f64::from(self.ch)) as i32).clamp(0, (self.rows as i32 - 1).max(0)),
         }
     }
 
@@ -2056,13 +2090,13 @@ fn button_code(b: MouseButton) -> i32 {
 }
 
 fn mods_of(m: KeyboardModifiers) -> u32 {
-    m.to_int() as u32
+    m.to_int()
 }
 
 /// Bytes a key sends to the program
 fn key_bytes(k: i32, mods: u32, text: &str, app_cursor: bool) -> Vec<u8> {
     let (shift, alt, ctrl) = (mods & key::SHIFT != 0, mods & key::ALT != 0, mods & key::CONTROL != 0);
-    let m = 1 + shift as i32 + 2 * alt as i32 + 4 * ctrl as i32;
+    let m = 1 + i32::from(shift) + 2 * i32::from(alt) + 4 * i32::from(ctrl);
     let csi = |fin: &str, ss3: bool| -> Vec<u8> {
         if m > 1 {
             format!("\x1b[1;{m}{fin}").into_bytes()
@@ -2167,7 +2201,7 @@ impl qobject::TerminalView {
         self.as_mut().rust_mut().full = false;
         let bg = rgb(self.pal.bg);
         p.as_mut().fill_rect(&clip, &bg);
-        let (pad, ch) = (self.padding as f64, self.ch as f64);
+        let (pad, ch) = (f64::from(self.padding), f64::from(self.ch));
         let first = (((clip.y() - pad) / ch).floor() as i32).max(0);
         let last = (((clip.y() + clip.height() - pad) / ch).floor() as i32).min(self.rows as i32 - 1);
         for line in first..=last {
@@ -2180,7 +2214,7 @@ impl qobject::TerminalView {
         if self.trace {
             let mut s = format!("paint lines {first}-{last} in {:.2} ms", t0.elapsed().as_secs_f64() * 1e3);
             if let Some(k) = self.as_mut().rust_mut().key_at.take() {
-                s.push_str(&format!(", key→paint {:.2} ms", k.elapsed().as_secs_f64() * 1e3));
+                let _ = write!(s, ", key→paint {:.2} ms", k.elapsed().as_secs_f64() * 1e3);
             }
             eprintln!("{s}");
         }
@@ -2196,6 +2230,8 @@ impl qobject::TerminalView {
 
     fn geometry_change(mut self: Pin<&mut Self>, new_geometry: &QRectF, old_geometry: &QRectF) {
         self.as_mut().geometry_change_super(new_geometry, old_geometry);
+        // exact on purpose: Qt hands the same values back when the size did not change
+        #[allow(clippy::float_cmp)]
         let same = new_geometry.width() == old_geometry.width() && new_geometry.height() == old_geometry.height();
         if same || new_geometry.width() <= 0.0 || new_geometry.height() <= 0.0 {
             return;
@@ -2259,10 +2295,10 @@ impl qobject::TerminalView {
         match query {
             InputMethodQuery::ImEnabled => QVariant::from(&true),
             InputMethodQuery::ImCursorRectangle => QVariant::from(&QRectF::new(
-                (self.padding + self.cur_col * self.cw) as f64,
-                (self.padding + self.cur_line.max(0) * self.ch) as f64,
-                self.cw as f64,
-                self.ch as f64,
+                f64::from(self.padding + self.cur_col * self.cw),
+                f64::from(self.padding + self.cur_line.max(0) * self.ch),
+                f64::from(self.cw),
+                f64::from(self.ch),
             )),
             // Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase
             InputMethodQuery::ImHints => QVariant::from(&(0x40i32 | 0x2)),
@@ -2365,7 +2401,7 @@ impl qobject::TerminalView {
             return;
         }
         // Dragging past the top or bottom edge scrolls the history, faster the further out
-        let (h, ch, pad) = (self.height(), self.ch.max(1) as f64, self.padding as f64);
+        let (h, ch, pad) = (self.height(), f64::from(self.ch.max(1)), f64::from(self.padding));
         let past = if pos.y() < pad {
             pad - pos.y()
         } else if pos.y() > h - pad {
@@ -2413,6 +2449,8 @@ impl qobject::TerminalView {
         self.as_mut().rust_mut().selecting = false;
     }
 
+    // e, x, y and the selection ends of a click
+    #[allow(clippy::many_single_char_names)]
     unsafe fn mouse_double_click_event(mut self: Pin<&mut Self>, event: *mut qobject::QMouseEvent) {
         // SAFETY: as above
         let e = unsafe { &*event };
@@ -2539,14 +2577,14 @@ impl qobject::TerminalView {
     }
 
     fn block_at(&self, y: f64) -> QString {
-        let (pad, ch) = (self.padding as f64, self.ch as f64);
+        let (pad, ch) = (f64::from(self.padding), f64::from(self.ch));
         let row = ((y - pad) / ch).floor() as i32;
         let Some(b) = self.shown_blocks.iter().find(|b| row >= b.start && row <= b.end) else { return QString::default() };
         let Some(info) = self.block_info.get(&b.id) else { return QString::default() };
         if info.state == 0 || info.command.is_empty() {
             return QString::default();
         }
-        let px = |r: i32| pad + r as f64 * ch;
+        let px = |r: i32| pad + f64::from(r) * ch;
         let output = if b.output == i32::MIN || b.output > b.end { -1.0 } else { px(b.output) };
         let state = ["prompt", "running", "done"][info.state.min(2) as usize];
         let exit = info.exit.map_or("null".to_string(), |e| e.to_string());
@@ -2613,10 +2651,10 @@ impl qobject::TerminalView {
     }
 
     fn copy_command(self: Pin<&mut Self>, id: i32) {
-        if let Some(info) = self.block_info.get(&(id as u32)) {
-            if !info.command.is_empty() {
-                set_clipboard_text(&info.command, ClipboardMode::Clipboard);
-            }
+        if let Some(info) = self.block_info.get(&(id as u32))
+            && !info.command.is_empty()
+        {
+            set_clipboard_text(&info.command, ClipboardMode::Clipboard);
         }
     }
 
@@ -2701,7 +2739,7 @@ impl qobject::TerminalView {
             let name = if name.is_empty() { "agent".to_string() } else { name };
             let pid = self.foreground_pid;
             let mut r = self.as_mut().rust_mut();
-            r.reported_agent = name.clone();
+            r.reported_agent.clone_from(&name);
             r.reported_pid = pid;
             self.as_mut().set_agent(QString::from(&name));
         }
@@ -2926,8 +2964,8 @@ mod tests {
             text.push_str(" #ff102030");
         }
         let pal = Pal::parse(&text).unwrap();
-        assert_eq!((pal.fg, pal.bg, pal.selection, pal.cursor), (0xdbe7f4, 0x1c222b, 0x3c4858, 0xffffff));
-        assert_eq!(pal.ansi[15], 0x102030);
+        assert_eq!((pal.fg, pal.bg, pal.selection, pal.cursor), (0x00db_e7f4, 0x001c_222b, 0x003c_4858, 0x00ff_ffff));
+        assert_eq!(pal.ansi[15], 0x0010_2030);
         // Missing or invalid colours keep the palette as it is
         assert!(Pal::parse("#dbe7f4 #1c222b").is_none());
         assert!(Pal::parse(&text.replace("#fff", "white")).is_none());

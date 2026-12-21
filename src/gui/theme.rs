@@ -2,7 +2,7 @@
 // shared theme.toml over the theme in use ([theme] base) over the reference.
 use fili_ui::theme as kit;
 pub use fili_ui::theme::{Val, parse_sections};
-use std::{path::PathBuf};
+use std::path::PathBuf;
 
 const APP: &str = "fili-term";
 

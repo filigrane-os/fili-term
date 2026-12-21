@@ -1,6 +1,6 @@
 //! Translations: texts are written in English in the code and the QML (`Aeroport.tr("New Tab")`) and translated by a flat JSON
-//! catalog {"English text": "translation"} embedded in the binary (i18n/). Language: FILI_LANG, else the choice of
-//! fili-lang ($XDG_STATE_HOME/filigrane/locale), else LC_ALL / LC_MESSAGES / LANG. No catalog or no entry: English.
+//! catalog {"English text": "translation"} embedded in the binary (i18n/). Language: `FILI_LANG`, else the choice of
+//! fili-lang ($`XDG_STATE_HOME/filigrane/locale`), else `LC_ALL` / `LC_MESSAGES` / LANG. No catalog or no entry: English.
 use std::{collections::HashMap, env, fs, sync::OnceLock};
 
 const EMBEDDED: [(&str, &str); 1] = [("fr", include_str!("../../i18n/fr.json"))];

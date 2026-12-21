@@ -85,7 +85,7 @@ pub fn folder_suffix(branch: &str) -> String {
 /// Where the worktree of a branch goes: beside the repository, `<repo>-<branch>`
 pub fn target_path(main: &str, branch: &str) -> PathBuf {
     let main = Path::new(main);
-    let name = main.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
+    let name = main.file_name().map_or_else(|| "repo".into(), |n| n.to_string_lossy().into_owned());
     main.parent().unwrap_or(Path::new("/")).join(format!("{name}-{}", folder_suffix(branch)))
 }
 

@@ -65,8 +65,8 @@ jobs:
           key: check-${{ needs.image.outputs.tag }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: check-${{ needs.image.outputs.tag }}-
       - run: echo "${{ github.token }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: make build test
-        run: .github/builder/run.sh "${{ needs.image.outputs.ref }}" build test
+      - name: make build check
+        run: .github/builder/run.sh "${{ needs.image.outputs.ref }}" build check
 
   release:
     needs: check

@@ -244,7 +244,7 @@ fn read_light() -> bool {
 
 /// Accent colour (name), "default" by default
 fn read_accent() -> String {
-    std::fs::read_to_string(state_dir().join("accent")).map(|t| t.trim().to_string()).unwrap_or_else(|_| "default".into())
+    std::fs::read_to_string(state_dir().join("accent")).map_or_else(|_| "default".into(), |t| t.trim().to_string())
 }
 
 impl cxx_qt::Initialize for qobject::Aeroport {
@@ -260,16 +260,10 @@ impl cxx_qt::Initialize for qobject::Aeroport {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let dir = super::theme::global_path().parent().map(PathBuf::from).unwrap_or_default();
-            let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
-            // SAFETY: plain inotify calls on a descriptor owned by this thread
-            let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-            if fd < 0 || unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO) } < 0 {
-                return;
-            }
+            let Some(mut events) = crate::sys::inotify(&dir, libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO) else { return };
             let mut buf = [0u8; 4096];
             loop {
-                // SAFETY: reads into a buffer of the stated length
-                if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 {
+                if !matches!(std::io::Read::read(&mut events, &mut buf), Ok(n) if n > 0) {
                     return;
                 }
                 if qt
@@ -290,19 +284,11 @@ impl cxx_qt::Initialize for qobject::Aeroport {
         std::thread::spawn(move || {
             let dir = state_dir();
             let _ = std::fs::create_dir_all(&dir);
-            let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
-            // SAFETY: plain inotify calls on a descriptor owned by this thread
-            let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-            if fd < 0
-                || unsafe { libc::inotify_add_watch(fd, c.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE) }
-                    < 0
-            {
-                return;
-            }
+            let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE;
+            let Some(mut events) = crate::sys::inotify(&dir, mask) else { return };
             let mut buf = [0u8; 4096];
             loop {
-                // SAFETY: reads into a buffer of the stated length
-                if unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } <= 0 {
+                if !matches!(std::io::Read::read(&mut events, &mut buf), Ok(n) if n > 0) {
                     return;
                 }
                 let (light, accent) = (read_light(), read_accent());
@@ -321,6 +307,8 @@ impl cxx_qt::Initialize for qobject::Aeroport {
     }
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
+#[expect(clippy::unused_self)]
 impl qobject::Aeroport {
     fn theme_json(&self) -> QString {
         QString::from(&super::theme::theme_json())
@@ -357,7 +345,7 @@ impl qobject::Aeroport {
     }
 
     fn logs(&self, since: i32) -> QString {
-        let (seq, entries) = crate::logs::since(since.max(0) as u64);
+        let (seq, entries) = crate::logs::since(u64::try_from(since).unwrap_or(0));
         QString::from(&serde_json::json!({ "seq": seq, "entries": entries }).to_string())
     }
 
@@ -393,7 +381,7 @@ impl qobject::Aeroport {
     }
 
     fn set_ui_state(&self, key: &QString, value: &QString) {
-        self.ui_set(key, value)
+        self.ui_set(key, value);
     }
 
     fn publish_context(&self, view: &QString, asked: i32) {
@@ -454,8 +442,12 @@ impl qobject::Aeroport {
 
     fn tx_state(&self) -> QString {
         let root = state_dir().join("tx");
-        let newest =
-            std::fs::read_dir(&root).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).max_by_key(|e| e.file_name());
+        let newest = std::fs::read_dir(&root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .max_by_key(std::fs::DirEntry::file_name);
         let Some(dir) = newest else { return QString::default() };
         let path = dir.path();
         let read = |f: &str| std::fs::read_to_string(path.join(f)).unwrap_or_default();
@@ -538,6 +530,8 @@ impl qobject::Aeroport {
         }
     }
 
+    // a float to integer cast saturates in Rust: a duration too long for u32 shows as the longest one
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn duration(&self, ms: f64) -> QString {
         QString::from(&super::terminal::human_duration(ms.max(0.0) as u32))
     }
@@ -607,7 +601,7 @@ impl qobject::Aeroport {
 
     fn remove_worktree(&self, dir: &QString, path: &QString, token: &QString) {
         let (dir, path) = (dir.to_string(), path.to_string());
-        self.worktree_job(token, "remove", move || super::worktree::remove(&dir, &path).map(|_| path.clone()));
+        self.worktree_job(token, "remove", move || super::worktree::remove(&dir, &path).map(|()| path.clone()));
     }
 
     fn commands_json(&self) -> QString {
@@ -640,15 +634,15 @@ impl qobject::Aeroport {
         let mut ids: Vec<String> = Vec::new();
         if let Ok(mut s) = std::os::unix::net::UnixStream::connect(crate::proto::daemon_socket()) {
             let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-            if crate::proto::write_msg(&mut s, crate::proto::LIST, &[]).is_ok() {
-                if let Ok((_, text)) = crate::proto::read_msg(&mut s) {
-                    ids = String::from_utf8_lossy(&text)
-                        .lines()
-                        .filter_map(|l| l.split('\t').next())
-                        .filter(|i| i.parse::<u32>().is_ok())
-                        .map(String::from)
-                        .collect();
-                }
+            if crate::proto::write_msg(&mut s, crate::proto::LIST, &[]).is_ok()
+                && let Ok((_, text)) = crate::proto::read_msg(&mut s)
+            {
+                ids = String::from_utf8_lossy(&text)
+                    .lines()
+                    .filter_map(|l| l.split('\t').next())
+                    .filter(|i| i.parse::<u32>().is_ok())
+                    .map(String::from)
+                    .collect();
             }
         }
         QString::from(&format!("[{}]", ids.join(",")))
@@ -700,11 +694,11 @@ fn repo_root_of(path: &str) -> Option<String> {
         if git.exists() {
             if git.is_file() {
                 let text = std::fs::read_to_string(&git).unwrap_or_default();
-                let target = text.lines().find_map(|l| l.strip_prefix("gitdir:")).map(str::trim).unwrap_or("");
-                if let Some((repo, _)) = target.split_once("/.git/worktrees/") {
-                    if !repo.is_empty() {
-                        return Some(repo.to_string());
-                    }
+                let target = text.lines().find_map(|l| l.strip_prefix("gitdir:")).map_or("", str::trim);
+                if let Some((repo, _)) = target.split_once("/.git/worktrees/")
+                    && !repo.is_empty()
+                {
+                    return Some(repo.to_string());
                 }
             }
             return Some(dir.to_string_lossy().into_owned());
@@ -730,38 +724,6 @@ fn expand_dir_of(text: &str, home: &str) -> String {
         return String::new();
     }
     std::fs::canonicalize(&full).ok().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-#[cfg(test)]
-mod project_tests {
-    use super::*;
-
-    #[test]
-    fn project_roots_and_typed_folders() {
-        let base = std::env::temp_dir().join(format!("fili-term-ws-{}", std::process::id()));
-        let deep = base.join("repo/src/a");
-        std::fs::create_dir_all(&deep).unwrap();
-        std::fs::create_dir_all(base.join("repo/.git")).unwrap();
-        std::fs::create_dir_all(base.join("plain/x")).unwrap();
-        // A linked worktree has a .git file
-        std::fs::create_dir_all(base.join("wt/src")).unwrap();
-        std::fs::write(base.join("wt/.git"), "gitdir: elsewhere").unwrap();
-        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
-        assert_eq!(project_root_of(&s(&deep)), s(&base.join("repo")));
-        assert_eq!(project_root_of(&s(&base.join("repo"))), s(&base.join("repo")));
-        assert_eq!(project_root_of(&s(&base.join("wt/src"))), s(&base.join("wt")));
-        assert_eq!(project_root_of(&s(&base.join("plain/x"))), s(&base.join("plain/x")));
-        let home = s(&base.join("plain"));
-        assert_eq!(expand_dir_of("~/x", &home), s(&std::fs::canonicalize(base.join("plain/x")).unwrap()));
-        assert_eq!(expand_dir_of("~", &home), s(&std::fs::canonicalize(&home).unwrap()));
-        assert_eq!(expand_dir_of("~/missing", &home), "");
-        assert_eq!(expand_dir_of("relative", &home), "");
-        assert_eq!(
-            expand_dir_of(&format!("{}/../plain/", s(&base.join("repo"))), &home),
-            s(&std::fs::canonicalize(base.join("plain")).unwrap())
-        );
-        let _ = std::fs::remove_dir_all(&base);
-    }
 }
 
 // ---------------------------------------------------------------- context for the assistant
@@ -796,5 +758,37 @@ fn write_context(view: &str, asked: i32) {
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, body).is_ok() {
         let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+
+    #[test]
+    fn project_roots_and_typed_folders() {
+        let base = std::env::temp_dir().join(format!("fili-term-ws-{}", std::process::id()));
+        let deep = base.join("repo/src/a");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(base.join("repo/.git")).unwrap();
+        std::fs::create_dir_all(base.join("plain/x")).unwrap();
+        // A linked worktree has a .git file
+        std::fs::create_dir_all(base.join("wt/src")).unwrap();
+        std::fs::write(base.join("wt/.git"), "gitdir: elsewhere").unwrap();
+        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        assert_eq!(project_root_of(&s(&deep)), s(&base.join("repo")));
+        assert_eq!(project_root_of(&s(&base.join("repo"))), s(&base.join("repo")));
+        assert_eq!(project_root_of(&s(&base.join("wt/src"))), s(&base.join("wt")));
+        assert_eq!(project_root_of(&s(&base.join("plain/x"))), s(&base.join("plain/x")));
+        let home = s(&base.join("plain"));
+        assert_eq!(expand_dir_of("~/x", &home), s(&std::fs::canonicalize(base.join("plain/x")).unwrap()));
+        assert_eq!(expand_dir_of("~", &home), s(&std::fs::canonicalize(&home).unwrap()));
+        assert_eq!(expand_dir_of("~/missing", &home), "");
+        assert_eq!(expand_dir_of("relative", &home), "");
+        assert_eq!(
+            expand_dir_of(&format!("{}/../plain/", s(&base.join("repo"))), &home),
+            s(&std::fs::canonicalize(base.join("plain")).unwrap())
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

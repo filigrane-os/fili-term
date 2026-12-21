@@ -12,8 +12,7 @@ static CLAIMED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".claude"))
+        .map_or_else(|| Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".claude"), PathBuf::from)
 }
 
 fn is_id(s: &str) -> bool {
@@ -40,10 +39,11 @@ fn line_for(id: &str, argv: &[String]) -> String {
             if let Some(v) = words.next().filter(|v| is_value(v)) {
                 line = format!("{line} {w} {v}");
             }
-        } else if let Some((flag, v)) = w.split_once('=') {
-            if VALUED.contains(&flag) && is_value(v) {
-                line = format!("{line} {flag} {v}");
-            }
+        } else if let Some((flag, v)) = w.split_once('=')
+            && VALUED.contains(&flag)
+            && is_value(v)
+        {
+            line = format!("{line} {flag} {v}");
         }
     }
     line

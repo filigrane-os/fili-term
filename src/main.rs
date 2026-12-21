@@ -9,6 +9,9 @@ mod gui;
 mod logs;
 mod modes;
 mod proto;
+// The FFI calls without a safe wrapper (libc, a Qt symbol): the only unsafe code outside the cxx-qt bridges
+#[allow(unsafe_code)]
+mod sys;
 mod window;
 
 use std::io::Write;
@@ -136,11 +139,11 @@ fn mode(args: &[String]) -> i32 {
         eprintln!("fili-term mode: --session needs --remote");
         return 2;
     }
-    if let Some(r) = &remote {
-        if !modes::herdr::valid_ssh_target(r) || r.contains(['|', ',']) {
-            eprintln!("fili-term mode: not an SSH target: {r}");
-            return 2;
-        }
+    if let Some(r) = &remote
+        && (!modes::herdr::valid_ssh_target(r) || r.contains(['|', ',']))
+    {
+        eprintln!("fili-term mode: not an SSH target: {r}");
+        return 2;
     }
     if session
         .as_ref()
@@ -200,30 +203,27 @@ fn session_command(verb: &str, args: &[String]) -> Result<String, String> {
     let mut s = UnixStream::connect(proto::daemon_socket()).map_err(|_| "no daemon")?;
     let mut b = Vec::new();
     proto::put_u32(&mut b, session);
-    let kind = match verb {
-        "send" => {
-            if rest.is_empty() {
-                return Err("nothing to send".into());
-            }
-            b.extend_from_slice(rest.join(" ").as_bytes());
-            proto::SEND
+    let kind = if verb == "send" {
+        if rest.is_empty() {
+            return Err("nothing to send".into());
         }
-        _ => {
-            let block = match rest.as_slice() {
-                [] => 0,
-                [n] => n.parse::<u32>().map_err(|_| format!("not a block number: {n}"))?,
-                _ => return Err("one block at a time".into()),
-            };
-            b.push(if verb == "blocks" {
-                0
-            } else if all {
-                2
-            } else {
-                1
-            });
-            proto::put_u32(&mut b, block);
-            proto::QUERY
-        }
+        b.extend_from_slice(rest.join(" ").as_bytes());
+        proto::SEND
+    } else {
+        let block = match rest.as_slice() {
+            [] => 0,
+            [n] => n.parse::<u32>().map_err(|_| format!("not a block number: {n}"))?,
+            _ => return Err("one block at a time".into()),
+        };
+        b.push(if verb == "blocks" {
+            0
+        } else if all {
+            2
+        } else {
+            1
+        });
+        proto::put_u32(&mut b, block);
+        proto::QUERY
     };
     proto::write_msg(&mut s, kind, &b).map_err(|e| e.to_string())?;
     let (kind, payload) = proto::read_msg(&mut s).map_err(|e| e.to_string())?;
@@ -246,13 +246,12 @@ fn open(args: &[String]) -> i32 {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--new" => {}
             "-e" | "--" => {
                 command = it.by_ref().cloned().collect();
             }
             "--attach" => attach = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--hold" => hold = true,
-            "--sober" | "--header" | "--no-header" | "--footer" | "--no-footer" | "--attention" | "--no-attention" => {}
+            "--new" | "--sober" | "--header" | "--no-header" | "--footer" | "--no-footer" | "--attention" | "--no-attention" => {}
             "--tab" => tab = true,
             "--mode" => mode = it.next().cloned().unwrap_or_default().replace([',', '\t'], ""),
             "-T" | "--title" => title = it.next().cloned().unwrap_or_default(),
@@ -272,28 +271,28 @@ fn open(args: &[String]) -> i32 {
     let mode = (!mode.is_empty()).then(|| format!("mode={mode}"));
     let flags: Vec<&str> =
         [hold.then_some("hold"), tab.then_some("tab"), plain.then_some("plain"), mode.as_deref()].into_iter().flatten().collect();
-    let mut request = format!("open\t{attach}\t{}\t{}\t{}", proto::escape_field(&cwd), flags.join(","), proto::escape_field(&title));
+    let mut request =
+        format!("open\t{attach}\t{}\t{}\t{}", proto::escape_field(&cwd), flags.join(","), proto::escape_field(&title));
     for a in &command {
         request.push('\t');
         request.push_str(&proto::escape_field(a));
     }
     // A window process already running opens the window itself; a window with its own app-id needs a process of its own
     // (Qt sets one app-id per process)
-    if app_id.is_none() {
-        if let Ok(mut s) = UnixStream::connect(proto::runtime_dir().join("ui.sock")) {
-            if s.write_all(format!("{request}\n").as_bytes()).is_ok() {
-                return 0;
-            }
-        }
+    if app_id.is_none()
+        && let Ok(mut s) = UnixStream::connect(proto::runtime_dir().join("ui.sock"))
+        && s.write_all(format!("{request}\n").as_bytes()).is_ok()
+    {
+        return 0;
     }
     gui::run(&request, app_id.as_deref())
 }
 
 /// Make sure a daemon is listening; start one in the background otherwise. Returns false if none could be reached.
 fn ensure_daemon() -> bool {
-    let path = proto::daemon_socket();
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
+    let path = proto::daemon_socket();
     if UnixStream::connect(&path).is_ok() {
         return true;
     }
@@ -306,14 +305,7 @@ fn ensure_daemon() -> bool {
     // Detached: its own session, no terminal, survives the window
     let mut cmd = std::process::Command::new(exe);
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
-    use std::os::unix::process::CommandExt;
-    // SAFETY: setsid is async-signal-safe
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
+    crate::sys::new_session(&mut cmd);
     if cmd.spawn().is_err() {
         return false;
     }

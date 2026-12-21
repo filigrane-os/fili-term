@@ -139,21 +139,22 @@ pub struct ModeClientRust {
     program: String,
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
+#[expect(clippy::unused_self)]
 impl qobject::ModeClient {
     fn start(self: Pin<&mut Self>, kind: &QString, pid: i32) -> bool {
         let kind = kind.to_string();
         if modes::KINDS.iter().all(|k| *k != kind) {
             return false;
         }
-        let pid = (pid > 0).then_some(pid as u32);
+        let pid = u32::try_from(pid).ok().filter(|&p| p > 0);
         let Some(target) = herdr::target_for(pid) else { return false };
         // The client's own binary (a release binary keeps its name, herdr-linux-x86_64); not a wrapper script's shell
         let program = pid
             .and_then(|p| std::fs::read_link(format!("/proc/{p}/exe")).ok())
             .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(kind.as_str())))
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| kind.clone());
-        self.begin(kind, target, pid, program)
+            .map_or_else(|| kind.clone(), |p| p.to_string_lossy().into_owned());
+        self.begin(&kind, target, pid, program)
     }
 
     fn start_target(self: Pin<&mut Self>, kind: &QString, ssh: &QString, session: &QString) -> bool {
@@ -171,7 +172,7 @@ impl qobject::ModeClient {
             return false;
         };
         let program = kind.clone();
-        self.begin(kind, target, None, program)
+        self.begin(&kind, target, None, program)
     }
 
     fn refresh_machines(self: Pin<&mut Self>) {
@@ -189,7 +190,7 @@ impl qobject::ModeClient {
     }
 
     /// Start the mode on a target: a local socket, or a server through SSH; `pid` is a client of it to replace
-    fn begin(mut self: Pin<&mut Self>, kind: String, target: herdr::Target, pid: Option<u32>, program: String) -> bool {
+    fn begin(mut self: Pin<&mut Self>, kind: &str, target: herdr::Target, pid: Option<u32>, program: String) -> bool {
         let (socket, host, tunnel, client) = match target {
             herdr::Target::Local(socket) => {
                 let client = vec!["env".into(), format!("HERDR_SOCKET_PATH={}", socket.display()), program.clone()];
@@ -211,8 +212,7 @@ impl qobject::ModeClient {
         };
         if let Some(p) = pid {
             // The full client leaves (its server and panes go on): the window draws herdr's tabs and sidebar instead
-            // SAFETY: plain signal to a process of the user
-            unsafe { libc::kill(p as i32, libc::SIGTERM) };
+            crate::sys::terminate(p);
         } else if tunnel.is_none() && std::os::unix::net::UnixStream::connect(&socket).is_err() {
             start_server(&program, &socket);
         }
@@ -230,7 +230,7 @@ impl qobject::ModeClient {
             });
         });
         let link = tunnel.as_ref().map(|t| t.link.clone());
-        let mode = Mode::start(&kind, socket.clone(), host.clone(), link, out);
+        let mode = Mode::start(kind, socket.clone(), host.clone(), link, out);
         let ok = mode.is_some();
         {
             let mut r = self.as_mut().rust_mut();
@@ -242,7 +242,7 @@ impl qobject::ModeClient {
         }
         if ok {
             log::info!("{kind} mode started on {}", if host.is_empty() { "this computer" } else { &host });
-            self.as_mut().set_kind(QString::from(&kind));
+            self.as_mut().set_kind(QString::from(kind));
             self.as_mut().set_host(QString::from(&host));
         }
         ok
@@ -292,7 +292,6 @@ impl qobject::ModeClient {
     }
 
     fn run_shell(&self, command: &QString, cwd: &QString, pane: &QString, workspace: &QString) {
-        use std::os::unix::process::CommandExt;
         let mut cmd = std::process::Command::new("sh");
         cmd.arg("-c")
             .arg(command.to_string())
@@ -306,13 +305,8 @@ impl qobject::ModeClient {
         if !dir.is_empty() && std::path::Path::new(&dir).is_dir() {
             cmd.current_dir(dir);
         }
-        // SAFETY: setsid is async-signal-safe; the command outlives the window
-        unsafe {
-            cmd.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
+        // the command outlives the window
+        crate::sys::new_session(&mut cmd);
         if let Ok(mut child) = cmd.spawn() {
             // Reaped in a thread: no zombie while the window lives
             std::thread::spawn(move || child.wait());
@@ -365,20 +359,13 @@ const HISTORY_LINES: u32 = 10_000;
 
 /// `herdr server` in the background, detached from the window (it outlives it, like when herdr starts it itself)
 fn start_server(program: &str, socket: &std::path::Path) {
-    use std::os::unix::process::CommandExt;
     let mut cmd = std::process::Command::new(program);
     cmd.arg("server")
         .env("HERDR_SOCKET_PATH", socket)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    // SAFETY: setsid is async-signal-safe
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
+    crate::sys::new_session(&mut cmd);
     if let Err(e) = cmd.spawn() {
         eprintln!("fili-term: {program} server: {e}");
     }

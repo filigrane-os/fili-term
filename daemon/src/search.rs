@@ -1,6 +1,9 @@
 //! Search in the history of a session (Ctrl+Shift+F): every match of a text, smart case (an upper-case letter makes it
 //! case sensitive), with one of them current. The matches live here, next to the grid; the window only gets the ones
 //! on screen, in each frame, and the count.
+// Grid coordinates: lines (i32 in alacritty, negative in the scrollback) and columns (usize), bounded by the screen
+// and the scrollback
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::time::{Duration, Instant};
 

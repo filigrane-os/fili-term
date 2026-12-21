@@ -69,8 +69,10 @@ pub struct InstanceRust {
     started: bool,
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
+#[expect(clippy::unused_self)]
 impl qobject::Instance {
-    /// "open\t<attach id>\t<cwd>\t<flags>\t<title>\t<argv…>" (fields escaped, proto::escape_field), flags: hold, tab, plain, mode=KIND
+    /// "open\t<attach id>\t<cwd>\t<flags>\t<title>\t<argv…>" (fields escaped, `proto::escape_field`), flags: hold, tab, plain, mode=KIND
     fn handle(self: Pin<&mut Self>, request: &str) {
         let mut parts = request.split('\t');
         if parts.next() != Some("open") {

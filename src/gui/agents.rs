@@ -45,7 +45,7 @@ pub fn programs_from(text: &str) -> Vec<String> {
     match parse_sections(text).get("agents").and_then(|s| s.get("programs")) {
         Some(Val::List(l)) => l.iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect(),
         Some(Val::Str(s)) => s.split([',', ' ']).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect(),
-        None => DEFAULT_PROGRAMS.iter().map(|p| p.to_string()).collect(),
+        None => DEFAULT_PROGRAMS.iter().map(std::string::ToString::to_string).collect(),
     }
 }
 
@@ -56,10 +56,10 @@ pub fn reload(text: &str) {
 
 fn programs() -> Vec<String> {
     let known = PROGRAMS.read().unwrap();
-    if known.is_empty() { DEFAULT_PROGRAMS.iter().map(|p| p.to_string()).collect() } else { known.clone() }
+    if known.is_empty() { DEFAULT_PROGRAMS.iter().map(std::string::ToString::to_string).collect() } else { known.clone() }
 }
 
-/// The name of a path or command word without its folder and extension ("/usr/lib/node_modules/x/codex.js" → "codex")
+/// The name of a path or command word without its folder and extension ("/`usr/lib/node_modules/x/codex.js`" → "codex")
 fn stem(word: &str) -> &str {
     let name = word.rsplit('/').next().unwrap_or(word);
     match name.rsplit_once('.') {
@@ -254,7 +254,7 @@ mod tests {
     use super::*;
 
     fn v(words: &[&str]) -> Vec<String> {
-        words.iter().map(|w| w.to_string()).collect()
+        words.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

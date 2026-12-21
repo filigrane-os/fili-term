@@ -1,7 +1,7 @@
 //! A herdr server on another machine (`herdr --remote TARGET`), reached through SSH. herdr listens on two sockets there:
 //! its API (herdr.sock) and the one of its clients (herdr-client.sock, which `herdr terminal attach` derives from the
 //! API's name). One `ssh -N` forwards both to a private directory of this machine, under the same names, so the adapter,
-//! `herdr pane read` and `herdr terminal attach` work as for a local server (HERDR_SOCKET_PATH). The link comes back on
+//! `herdr pane read` and `herdr terminal attach` work as for a local server (`HERDR_SOCKET_PATH`). The link comes back on
 //! its own when SSH drops, while the mode runs; it ends with the mode.
 //!
 //! SSH runs without a terminal (BatchMode): the key must be loaded in ssh-agent, as `herdr --remote` asks too.
@@ -57,7 +57,7 @@ impl Drop for Tunnel {
 fn private_dir() -> std::io::Result<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("fili-term");
+    let base = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join("fili-term");
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&base)?;
     let dir = base.join(format!("remote-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
     let _ = std::fs::remove_dir_all(&dir);
@@ -131,10 +131,7 @@ fn run(ssh: &str, session: Option<&str>, dir: &Path, stop: &AtomicBool, child: &
             if stop.load(Ordering::SeqCst) {
                 return;
             }
-            let ended = child
-                .lock()
-                .ok()
-                .map(|mut s| s.as_mut().map(|c| c.try_wait().map(|r| r.is_some()).unwrap_or(true)).unwrap_or(true));
+            let ended = child.lock().ok().map(|mut s| s.as_mut().is_none_or(|c| c.try_wait().map_or(true, |r| r.is_some())));
             if ended != Some(false) {
                 break;
             }
@@ -199,7 +196,7 @@ fn client_socket(api: &str) -> String {
 }
 
 fn last_line(text: &str) -> String {
-    text.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("").to_string()
+    text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("").to_string()
 }
 
 #[cfg(test)]
