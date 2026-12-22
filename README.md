@@ -127,6 +127,13 @@ in `~/.claude/settings.json`:
 }
 ```
 
+## Shift+Enter
+
+To let applications distinguish Shift+Enter from Enter, set `shift_enter_csi_u = true` at the top of
+`~/.config/filigrane/fili-term.toml`, before any section. Shift+Return and Shift+keypad Enter then send
+`CSI 13;2u`. Plain Enter still sends a carriage return. Leave this option off (the default) if your shell or
+application does not understand CSI u sequences.
+
 ## Custom commands
 
 Your own commands in fili-term.toml, run for the active pane (its session in `$FILI_TERM_SESSION`, its folder in
