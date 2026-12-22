@@ -6,7 +6,8 @@ use super::theme::{Val, parse_sections};
 /// (key, default, smallest, largest)
 const NUMBERS: &[(&str, i64, i64, i64)] =
     &[("font_size", 12, 6, 48), ("padding", 10, 0, 64), ("line_spacing", 0, 0, 24), ("notify_after", 10, 0, 86400)];
-const SWITCHES: &[(&str, bool)] = &[("window_buttons", true), ("journal", false), ("resume_agents", true)];
+const SWITCHES: &[(&str, bool)] =
+    &[("window_buttons", true), ("journal", false), ("resume_agents", true), ("shift_enter_csi_u", false)];
 /// What a plain `fili-term` does when no window is open: bring back the windows of the last run
 pub const RESTORE: &[&str] = &["always", "never"];
 /// Integrated modes (`[modes]`): what to do when such a program is seen in a tab
@@ -248,7 +249,7 @@ mod tests {
     fn defaults() {
         assert_eq!(
             json_from(""),
-            "{\"font_size\":12,\"padding\":10,\"line_spacing\":0,\"notify_after\":10,\"window_buttons\":true,\"journal\":false,\"resume_agents\":true,\"restore\":\"always\",\"modes\":{\"herdr\":\"auto\"}}"
+            "{\"font_size\":12,\"padding\":10,\"line_spacing\":0,\"notify_after\":10,\"window_buttons\":true,\"journal\":false,\"resume_agents\":true,\"shift_enter_csi_u\":false,\"restore\":\"always\",\"modes\":{\"herdr\":\"auto\"}}"
         );
     }
 
@@ -261,10 +262,11 @@ mod tests {
 
     #[test]
     fn top_keys_only_and_valid_values() {
-        let text = "font_size = 14 # bigger\npadding = 999\nwindow_buttons = false\n[theme]\nfont_size = 30\n";
+        let text =
+            "shift_enter_csi_u = true\nfont_size = 14 # bigger\npadding = 999\nwindow_buttons = false\n[theme]\nfont_size = 30\n";
         assert_eq!(
             json_from(text),
-            "{\"font_size\":14,\"padding\":10,\"line_spacing\":0,\"notify_after\":10,\"window_buttons\":false,\"journal\":false,\"resume_agents\":true,\"restore\":\"always\",\"modes\":{\"herdr\":\"auto\"}}"
+            "{\"font_size\":14,\"padding\":10,\"line_spacing\":0,\"notify_after\":10,\"window_buttons\":false,\"journal\":false,\"resume_agents\":true,\"shift_enter_csi_u\":true,\"restore\":\"always\",\"modes\":{\"herdr\":\"auto\"}}"
         );
     }
 
