@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.20.0
+
+- `shift_enter_csi_u = true` (top of `fili-term.toml`, off by default): Shift+Enter sends `CSI 13;2u`, so programs
+  that read it (agents, editors) can tell it from Enter; plain Enter still sends a carriage return. Contributed by
+  @johnhansarick in #48.
+- fili-ui 0.42.1 (from 0.41.0); nothing in Aéroport changes on screen.
+
 ## 3.19.0
 
 - Its pane in Réglages: `shell/settings/aeroport.toml`, installed in `/usr/share/filigrane/shell/settings/`, replaces

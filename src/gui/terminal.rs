@@ -156,8 +156,8 @@ pub mod qobject {
         #[qproperty(QString, font_family, cxx_name = "fontFamily")]
         #[qproperty(i32, font_pixel_size, cxx_name = "fontPixelSize")]
         #[qproperty(i32, padding)]
-        /// Extra pixels of height per line (half above the text, half below), so a block's hairline does not touch text
         #[qproperty(bool, shift_enter_csi_u, cxx_name = "shiftEnterCsiU")]
+        /// Extra pixels of height per line (half above the text, half below), so a block's hairline does not touch text
         #[qproperty(i32, line_spacing, cxx_name = "lineSpacing")]
         #[qproperty(QString, title)]
         #[qproperty(i32, scroll_offset, cxx_name = "scrollOffset")]
