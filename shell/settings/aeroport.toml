@@ -1,0 +1,31 @@
+# Aéroport in Réglages (fili-settings): how its keys work. Format: "Settings" in docs/api.md of the distribution; checked
+# by scripts/fili-settings-lint (make check).
+v = 1
+name = "Aéroport"
+icon = "terminal"
+category = "applications"
+keywords = ["terminal", "keys", "shortcuts", "keymap", "tmux", "mac"]
+keywords_fr = ["terminal", "touches", "raccourcis", "clavier", "tmux", "mac"]
+program = "fili-term"
+open = "xdg-open ~/.config/filigrane/fili-term.toml"
+open_label = "Edit the keys one by one…"
+open_label_fr = "Modifier les touches une par une…"
+
+[[row]]
+kind = "note"
+note = "Aéroport is the terminal (fili-term). Choose how its keys work."
+note_fr = "Aéroport est le terminal (fili-term). Choisissez comment fonctionnent ses touches."
+
+[[row]]
+id = "keymap"
+kind = "radio"
+section = "Keyboard Shortcuts"
+section_fr = "Raccourcis clavier"
+get = "fili-term keymap"
+set = "fili-term keymap %v"
+values = [
+    { value = "default", label = "Default", label_fr = "Par défaut", note = "Ctrl+Shift+letter, so that Ctrl+letter stays with the shell: T new tab, W close, F find, Ctrl+PgUp and Ctrl+PgDown or Alt+1 to 9 to change tab.", note_fr = "Ctrl+Maj+lettre, pour que Ctrl+lettre reste au shell : T nouvel onglet, W fermer, F chercher, Ctrl+PgUp et Ctrl+PgDown ou Alt+1 à 9 pour changer d'onglet." },
+    { value = "mac", label = "Mac", note = "Cmd keys of a Mac keyboard: the Super key (Meta+T new tab, Meta+W close, Meta+F find…). The compositor keeps the combinations it uses itself.", note_fr = "Touches Cmd d'un clavier Mac : la touche Super (Meta+T nouvel onglet, Meta+W fermer, Meta+F chercher…). Le compositeur garde les combinaisons qu'il utilise lui-même." },
+    { value = "tmux", label = "tmux", note = "Prefix Ctrl+B, then a key, as in tmux: C new tab, N and P next and previous, 1 to 9 a tab, / find.", note_fr = "Préfixe Ctrl+B puis une touche, comme dans tmux : C nouvel onglet, N et P suivant et précédent, 1 à 9 un onglet, / chercher." },
+    { value = "none", label = "None", label_fr = "Aucun", note = "No shortcut: set the ones you want with the button below.", note_fr = "Aucun raccourci : définissez ceux que vous voulez avec le bouton ci-dessous." },
+]
