@@ -258,6 +258,7 @@ the sessions.
 
 | version | window (PSS) | daemon (PSS) | CPU idle (window / daemon) | notes |
 |---|---|---|---|---|
+| v3.19.0 | 102 MB (RSS 141 MB, private 94 MB) | 15 MB (RSS 17 MB) | 1.9 % / 0 % | 2026-12-22, real window on niri, two windows restored (three shells, one focused), kit fili-ui 0.41.0; the installed 3.18.1 with the same two windows: 3.2 % idle, 119 MB PSS |
 | v3.6.0 | 91 MB RSS | 7 MB RSS | 3.5 % / 0.2 % | 1 terminal in use, kit fili-ui 0.7.1; PSS not measured |
 | v2.0.0 (V0 figures above) | 41 MB | 7 MB | not measured | 1 terminal |
 | v3.0.0 | 43 MB | 16 MB | 0.1 % / 0.1 % | 1 session open for 20 minutes, the daemon's blocks and history included |

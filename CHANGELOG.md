@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.19.0
+
+- Its pane in Réglages: `shell/settings/aeroport.toml`, installed in `/usr/share/filigrane/shell/settings/`, replaces
+  the Aéroport section of the shell's own settings page.
+- Rust rules: clippy pedantic in a new `make check` (what the CI runs), unsafe code only in the Qt bridges, the pty
+  spawn and `src/sys.rs`, owned inotify descriptors, checked casts on protocol lengths, pids and log cursors, fewer copies.
+
 ## 3.18.1
 
 - The pane tools, the block bar and the pane name are faded over the text, and opaque while the pointer is on them (fili-ui 0.41.0).
