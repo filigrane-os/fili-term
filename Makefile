@@ -34,6 +34,7 @@ test:
 	python3 -I scripts/check-i18n.py
 	python3 -I scripts/check-shell-menu.py
 	python3 -I scripts/fili-api-lint --app .
+	python3 -I scripts/fili-settings-lint --app .
 
 check:
 	$(CARGO) fmt --all --check
@@ -56,13 +57,14 @@ install-data:
 	install -Dm644 shell/ctl/fili-term.json $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-term.json
 	install -Dm644 shell/appmenu/fili-term.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-term.json
 	install -Dm644 shell/lia/fili-term.md $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-term.md
+	install -Dm644 shell/settings/aeroport.toml $(DESTDIR)$(DATADIR)/filigrane/shell/settings/aeroport.toml
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/fili-term $(DESTDIR)$(BINDIR)/fili-term-daemon $(DESTDIR)$(BINDIR)/aeroport
 	rm -f $(DESTDIR)$(DATADIR)/applications/fili-term.desktop
 	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/fili-term.svg
 	rm -rf $(DESTDIR)$(DATADIR)/licenses/fili-term
-	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-term.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-term.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-term.md
+	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-term.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-term.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-term.md $(DESTDIR)$(DATADIR)/filigrane/shell/settings/aeroport.toml
 
 # Development: builds without link-time optimisation (target/fast, incremental)
 dev:

@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Checks the panes an application declares to Réglages (fili-settings), shell/settings/<id>.toml.
+
+    fili-settings-lint FILE.toml...     the problems of each file, exit 1 when there is one
+    fili-settings-lint --app ROOT       every ROOT/shell/settings/*.toml (none: nothing to check)
+
+Kept in the fili-settings repository and copied into the applications, like fili-api-lint; the window applies the same
+rules (src/manifests.rs, `fili-settings lint FILE`) and leaves out a file that breaks one. The format is in docs/api.md of
+the distribution ("Settings: the panes applications add to Réglages"):
+
+    v = 1                               the version of the format
+    name, name_fr                       the name on the grid, 1-40 characters
+    icon                                a FiliIcon name or the absolute path of an SVG (optional)
+    category                            personal | hardware | network | system | applications
+    keywords, keywords_fr               words for the search (optional)
+    program                             the pane is offered only when this program is on PATH
+    open, open_label, open_label_fr     a button for what the pane does not show (optional)
+    [[row]]                             1-40 rows:
+      kind        switch | select | radio | button | list | note
+      id          lowercase letters, digits, hyphens; every kind but note; the change is set:<file id>.<row id>
+      section, section_fr               consecutive rows of a section are drawn together under its title
+      label, label_fr, note, note_fr    texts (every row a label, but a note row: a note or a get; a radio: a section)
+      when        the id of a switch row above: dimmed and indented while it is off
+      get         switch, select, radio (and note): prints on/off/true/false, a value, or JSON; `key` picks a field
+      set         the change: %v = on|off (or `on`/`off` of the row) for a switch, the value for select/radio; none for button
+      values      select, radio: [{value, label, label_fr, note, note_fr}], 1-20
+      items       list: prints a JSON array [{id, label, note, on, group}]; set uses %id and %v (on/off)
+      actions     list: [{id, label, label_fr, run}], buttons per item, `run` with %id
+      warn        a note with get: shown as a warning when the command prints something
+Commands are run without a shell, split on spaces; `~/` at the start of a word is the home folder.
+"""
+import pathlib
+import re
+import sys
+import tomllib
+
+CATEGORIES = ("personal", "hardware", "network", "system", "applications")
+KINDS = ("switch", "select", "radio", "button", "list", "note")
+TOP = {"v", "name", "name_fr", "icon", "category", "keywords", "keywords_fr", "program", "open", "open_label", "open_label_fr", "row"}
+ROW = {"id", "kind", "section", "section_fr", "label", "label_fr", "note", "note_fr", "when", "warn", "get", "key", "set", "on", "off",
+       "values", "items", "actions"}
+CHOICE = {"value", "label", "label_fr", "note", "note_fr"}
+ACTION = {"id", "label", "label_fr", "run"}
+NAME = re.compile(r"^[a-z0-9-]{1,40}$")
+VALUE = re.compile(r"^(?!-)[A-Za-z0-9._:@+-]{1,64}$")
+PROGRAM = re.compile(r"^[A-Za-z0-9._+-]+$")
+KEY = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$")
+
+
+def line(v, n):
+    return isinstance(v, str) and v.strip() != "" and len(v) <= n and not any(ord(c) < 32 or ord(c) == 127 for c in v)
+
+
+def text(v):
+    return isinstance(v, str) and v.strip() != "" and len(v) <= 400
+
+
+def command(what, cmd, allowed):
+    if not isinstance(cmd, str) or not cmd.split():
+        return [f"{what}: empty command"]
+    p, words = [], cmd.split()
+    if not (words[0].startswith("/") or PROGRAM.match(words[0])):
+        p.append(f"{what}: {words[0]} is not a program name")
+    for w in words:
+        for m in re.finditer(r"%(id|v)?", w):
+            ph = m.group(0)
+            if ph == "%":
+                p.append(f"{what}: unknown placeholder in {w}")
+            elif ph not in allowed:
+                p.append(f"{what}: {ph} has no meaning here")
+    return p
+
+
+def unknown(d, known, where):
+    return [f"{where}unknown field {k}" for k in d if k not in known]
+
+
+def lint(c, ident):
+    p = unknown(c, TOP, "")
+    if c.get("v") != 1:
+        p.append(f"v: {c.get('v')} is not a version of the format (1)")
+    if not NAME.match(ident):
+        p.append(f"{ident}: the file name is lowercase letters, digits and hyphens")
+    for k in ("name", "name_fr"):
+        if (k in c or k == "name") and not line(c.get(k), 40):
+            p.append(f"{k}: 1-40 characters on one line")
+    if c.get("category") not in CATEGORIES:
+        p.append(f"category: one of {', '.join(CATEGORIES)}")
+    icon = c.get("icon")
+    if icon is not None and not (isinstance(icon, str) and (NAME.match(icon) or icon.startswith("/") and icon.endswith(".svg"))):
+        p.append("icon: a FiliIcon name or the absolute path of an SVG")
+    for k in ("keywords", "keywords_fr"):
+        if not (isinstance(c.get(k, []), list) and all(line(w, 40) for w in c.get(k, []))):
+            p.append("keywords: words of 1-40 characters")
+    if not (isinstance(c.get("program"), str) and PROGRAM.match(c["program"])):
+        p.append("program: the name of a program on PATH")
+    if "open" in c:
+        p += command("open", c["open"], ())
+    for k in ("open_label", "open_label_fr"):
+        if k in c and not line(c[k], 60):
+            p.append(f"{k}: 1-60 characters on one line")
+    rows = c.get("row", [])
+    if not isinstance(rows, list) or not rows:
+        return p + ["no [[row]]"]
+    if len(rows) > 40:
+        p.append("more than 40 rows")
+    ids = set()
+    for i, r in enumerate(rows):
+        at = f"row {i + 1}"
+        if not isinstance(r, dict):
+            p.append(f"{at}: a table")
+            continue
+        p += unknown(r, ROW, f"{at}: ")
+        kind = r.get("kind")
+        if kind not in KINDS:
+            p.append(f"{at}: kind is one of {', '.join(KINDS)}")
+            continue
+        note = kind == "note"
+        rid = r.get("id")
+        if rid is not None:
+            if not (isinstance(rid, str) and NAME.match(rid)):
+                p.append(f"{at}: id is lowercase letters, digits and hyphens")
+            elif rid in ids:
+                p.append(f"{at}: id {rid} is used twice")
+            ids.add(rid)
+        elif not note:
+            p.append(f"{at}: a {kind} needs an id")
+        for k, n in (("label", 80), ("label_fr", 80), ("section", 40), ("section_fr", 40)):
+            if k in r and not line(r[k], n):
+                p.append(f"{at}: {k}: 1-{n} characters on one line")
+        for k in ("note", "note_fr"):
+            if k in r and not text(r[k]):
+                p.append(f"{at}: {k}: 1-400 characters")
+        # A note is its text; radio cards carry their own labels under the title of their section
+        if "label" not in r and not (note and ("note" in r or "get" in r)) and not (r.get("kind") == "radio" and "section" in r):
+            p.append(f"{at}: a label")
+        if "when" in r and not any(o.get("kind") == "switch" and o.get("id") == r["when"] for o in rows[:i] if isinstance(o, dict)):
+            p.append(f"{at}: when names a switch row above it")
+        if kind in ("switch", "select", "radio") and "get" not in r:
+            p.append(f"{at}: a {kind} needs get")
+        if "get" in r:
+            p += command(f"{at}: get", r["get"], ())
+        if "key" in r and not (isinstance(r["key"], str) and KEY.match(r["key"])):
+            p.append(f"{at}: key is a field name, dotted for a field of a field")
+        if "key" in r and "get" not in r:
+            p.append(f"{at}: key without get")
+        s = r.get("set")
+        if note:
+            if s is not None:
+                p.append(f"{at}: a note changes nothing (no set)")
+        elif kind == "button":
+            p += command(f"{at}: set", s, ()) if s is not None else [f"{at}: a button needs set"]
+        elif kind == "list":
+            if s is not None:
+                p += command(f"{at}: set", s, ("%v", "%id"))
+            elif not r.get("actions"):
+                p.append(f"{at}: a list needs set or actions")
+        elif s is None:
+            p.append(f"{at}: a {kind} needs set")
+        else:
+            p += command(f"{at}: set", s, ("%v",))
+            if "%v" not in str(s):
+                p.append(f"{at}: set needs %v")
+        if r.get("warn") and not (note and "get" in r):
+            p.append(f"{at}: warn is for a note with get")
+        if ("on" in r or "off" in r) and kind not in ("switch", "list"):
+            p.append(f"{at}: on and off are for a switch or a list")
+        for k in ("on", "off"):
+            if k in r and not (isinstance(r[k], str) and VALUE.match(r[k])):
+                p.append(f"{at}: on/off {r[k]!r}: letters, digits and ._:@+-")
+        values = r.get("values", [])
+        if kind in ("select", "radio") and not (isinstance(values, list) and 1 <= len(values) <= 20):
+            p.append(f"{at}: a {kind} needs 1-20 values")
+        if kind not in ("select", "radio") and values:
+            p.append(f"{at}: values are for a select or a radio")
+        seen = set()
+        for ch in values if isinstance(values, list) else []:
+            if not isinstance(ch, dict):
+                p.append(f"{at}: each value is a table")
+                continue
+            p += unknown(ch, CHOICE, f"{at}: value: ")
+            v = ch.get("value")
+            if not (isinstance(v, str) and VALUE.match(v)) or v in seen:
+                p.append(f"{at}: value {v!r}: letters, digits and ._:@+-, once")
+            seen.add(v)
+            for k in ("label", "label_fr"):
+                if k in ch and not line(ch[k], 60):
+                    p.append(f"{at}: the label of {v}: 1-60 characters")
+            for k in ("note", "note_fr"):
+                if k in ch and not text(ch[k]):
+                    p.append(f"{at}: the note of {v}: 1-400 characters")
+        if kind == "list":
+            p += command(f"{at}: items", r["items"], ()) if "items" in r else [f"{at}: a list needs items"]
+        elif "items" in r:
+            p.append(f"{at}: items are for a list")
+        actions = r.get("actions", [])
+        if kind != "list" and actions:
+            p.append(f"{at}: actions are for a list")
+        seen = set()
+        for a in actions if isinstance(actions, list) else []:
+            if not isinstance(a, dict):
+                p.append(f"{at}: each action is a table")
+                continue
+            p += unknown(a, ACTION, f"{at}: action: ")
+            aid = a.get("id")
+            if not (isinstance(aid, str) and NAME.match(aid)) or aid in ("on", "off") or aid in seen:
+                p.append(f"{at}: action {aid!r}: lowercase letters, digits and hyphens, once, not on or off")
+            seen.add(aid)
+            for k in ("label", "label_fr"):
+                if (k in a or k == "label") and not line(a.get(k), 12):
+                    p.append(f"{at}: the label of action {aid}: 1-12 characters")
+            p += command(f"{at}: action {aid}", a.get("run"), ("%id",))
+            if "%id" not in str(a.get("run")):
+                p.append(f"{at}: action {aid} needs %id")
+    return p
+
+
+def check(path):
+    try:
+        c = tomllib.loads(path.read_text())
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as e:
+        return [str(e)]
+    return lint(c, path.stem)
+
+
+def main(args):
+    if args[:1] == ["--app"] and len(args) == 2:
+        files = sorted(pathlib.Path(args[1], "shell/settings").glob("*.toml"))
+    elif args and not any(a.startswith("-") for a in args):
+        files = [pathlib.Path(a) for a in args]
+    else:
+        print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
+        return 2
+    bad = 0
+    for f in files:
+        for problem in check(f):
+            print(f"{f}: {problem}", file=sys.stderr)
+            bad += 1
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
