@@ -4,6 +4,7 @@
 // the mode at the bottom.
 import QtQuick
 import QtQuick.Window
+import QtQuick.Window
 import Fili.Term
 import Fili.UI
 
@@ -189,7 +190,7 @@ Rectangle {
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 onClicked: mouse => {
                                     if (mouse.button === Qt.RightButton) {
-                                        const p = rowArea.mapToItem(null, mouse.x, mouse.y);
+                                        const p = rowArea.mapToItem(rowArea.Window.window.contentItem, mouse.x, mouse.y);
                                         side.contextRequested(section.modelData.key, row.modelData, p.x, p.y);
                                     } else {
                                         side.activated(section.modelData.key, row.modelData.id);
