@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.21.0
+
+- Themes may bring ornaments ([decor] of the theme file, see the noel theme): snow, a frame and figures around the window, in the sidebar, on dialogs and buttons. A window that is already open takes them, and gives them back, when the theme changes. Nothing changes under a theme without them (fili-ui kit v0.43.1).
+
 ## 3.20.0
 
 - `shift_enter_csi_u = true` (top of `fili-term.toml`, off by default): Shift+Enter sends `CSI 13;2u`, so programs
