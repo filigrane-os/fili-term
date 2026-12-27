@@ -1,11 +1,12 @@
 // A window of Aéroport: header (title, new tab, window buttons), tab row from two tabs, the terminals, footer (where
 // the shell is, size of the grid or place in the history). App.qml creates one per request, all in one process.
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Window
 import Fili.Term
 import Fili.UI
 
-Window {
+ApplicationWindow {
     id: win
     // The kit reads the theme through the application's object. Evaluated first: the tokens must be right from the first binding
     readonly property bool kitReady: { FiliHost.backend = Aeroport; return true; }
@@ -396,7 +397,7 @@ Window {
     }
     // The picker (action commands): the commands under the top left of the terminal
     function commandPicker() {
-        const p = stack.mapToItem(null, FiliTheme.margin, FiliTheme.space4);
+        const p = stack.mapToItem(win.contentItem, FiliTheme.margin, FiliTheme.space4);
         contextMenu.open(p.x, p.y, commands.length ? commandEntries()
             : [{ id: "", label: Aeroport.tr("No custom command: add [[commands]] to fili-term.toml"), enabled: false }]);
     }
@@ -405,7 +406,7 @@ Window {
         const t = tab, v = view;
         if (!t || !v)
             return;
-        const p = v.mapToItem(null, FiliTheme.space4, FiliTheme.space4);
+        const p = v.mapToItem(win.contentItem, FiliTheme.space4, FiliTheme.space4);
         const hp = herdrPane(t);
         if (hp) {
             menuTarget = { section: "panes", item: hp, x: p.x, y: p.y };
@@ -546,8 +547,8 @@ Window {
     // and in a tab of herdr the entries of herdr's pane menu
     function paneMenu(v, x, y) {
         const t = v.paneTab;
-        // Window coordinates (the window itself is no Item: it has no mapFromItem)
-        const p = v.mapToItem(null, x, y);
+        // Coordinates in the window's content, which a theme may inset ([decor] window_frame): those of the menus
+        const p = v.mapToItem(win.contentItem, x, y);
         let entries = [{ id: "pane:copy", label: Aeroport.tr("Copy"), hint: keyHint("copy") },
                        { id: "pane:paste", label: Aeroport.tr("Paste"), hint: keyHint("paste") },
                        { id: "pane:paste-one-line", label: Aeroport.tr("Paste on One Line"), hint: keyHint("paste-one-line") }, { separator: true }];
@@ -1008,7 +1009,7 @@ Window {
     }
     // The machines under the top left of the terminal (action machines)
     function machinePicker() {
-        const p = stack.mapToItem(null, FiliTheme.margin, FiliTheme.space4);
+        const p = stack.mapToItem(win.contentItem, FiliTheme.margin, FiliTheme.space4);
         const here = modeClient.state !== "" ? modeClient.host : null;
         const entries = [{ id: "machine:local", label: Aeroport.tr("This Computer"), checked: here === "" }]
             .concat(machines.map((m, i) => ({ id: "machine:m:" + i, label: m.label, checked: here === m.ssh })));
@@ -1251,7 +1252,7 @@ Window {
     }
     // A new workspace: a tab in the folder asked for (the one of that project when it exists)
     function newWorkspace() {
-        const p = stack.mapToItem(null, FiliTheme.margin, FiliTheme.space4);
+        const p = stack.mapToItem(win.contentItem, FiliTheme.margin, FiliTheme.space4);
         askWorkspaceFolder(p.x, p.y, (dir, root) => {
             if (nativeWorkspaces.some(w => w.id === root))
                 showWorkspace(root);
@@ -1446,7 +1447,7 @@ Window {
             return;
         const parts = name.split(":");
         const action = parts[0], n = parseInt(parts[1] || "0");
-        const p = stack.mapToItem(null, FiliTheme.margin, FiliTheme.space4);
+        const p = stack.mapToItem(win.contentItem, FiliTheme.margin, FiliTheme.space4);
         const herdrTabs = tabs.filter(t => t.modeTab !== "");
         const here = herdrTabs.indexOf(v);
         const spaces = modeSection("workspaces"), agents = modeSection("agents");
@@ -1643,7 +1644,7 @@ Window {
         else if (name === "machines") win.machinePicker();
         else if (name === "toggle-journal") win.toggleJournal();
         else if (name === "broadcast") win.toggleBroadcast();
-        else if (name === "new-worktree") { if (v && win.tab && win.tab.modeTab === "") { const p = stack.mapToItem(null, FiliTheme.margin, FiliTheme.space4); win.worktreeNew(p.x, p.y, v.cwd, win.tab.workspace) } }
+        else if (name === "new-worktree") { if (v && win.tab && win.tab.modeTab === "") { const p = stack.mapToItem(win.contentItem, FiliTheme.margin, FiliTheme.space4); win.worktreeNew(p.x, p.y, v.cwd, win.tab.workspace) } }
         else if (name.startsWith("focus-") || name.startsWith("resize-")) win.paneAction(name);
         else if (name === "close-window") win.close();
         else if (name.startsWith("tab-")) { const row = win.rowTabs, n = parseInt(name.slice(4)); const t = row[n === 9 ? row.length - 1 : n - 1]; if (t) win.select(win.tabs.indexOf(t)) }
@@ -1864,6 +1865,7 @@ Window {
     // Header: title of the shell (what it runs), new tab, window buttons
     Rectangle {
         id: toolbar
+        FiliWindowDecor {}
         width: parent.width
         visible: win.headerShown
         height: win.headerShown ? FiliTheme.toolbarHeight : 0
@@ -1911,7 +1913,7 @@ Window {
                 accented: win.attending
                 ink: win.onAccent
                 tip: Aeroport.tr("More")
-                onClicked: { const p = moreButton.mapToItem(null, 0, moreButton.height + FiliTheme.space1); win.moreMenu(p.x, p.y) }
+                onClicked: { const p = moreButton.mapToItem(win.contentItem, 0, moreButton.height + FiliTheme.space1); win.moreMenu(p.x, p.y) }
             }
             FiliIconButton { name: "plus"; accented: win.attending; ink: win.onAccent; tip: Aeroport.tr("New Tab"); hint: win.keyHint("new-tab"); onClicked: win.run("new-tab") }
         }
@@ -2000,11 +2002,12 @@ Window {
         onTabDragEnded: win.dropAt = null
         onContextRequested: (index, x, y) => {
             const t = win.rowTabs[index];
+            const p = contextMenu.mapFromItem(null, x, y);
             // herdr's tab menu on a tab of herdr
             if (t.modeTab !== "")
-                win.herdrMenu("tabs", { id: t.modeTab, label: t.modeLabel }, x, y);
+                win.herdrMenu("tabs", { id: t.modeTab, label: t.modeLabel }, p.x, p.y);
             else
-                win.nativeTabMenu(t, x, y);
+                win.nativeTabMenu(t, p.x, p.y);
         }
     }
 
@@ -2152,7 +2155,8 @@ Window {
         view: win.tab
         dragging: win.paneDrag !== null
         target: win.dropAt
-        point: win.dragPoint
+        // The label is drawn in the content of the window
+        point: win.contentItem.mapFromItem(null, win.dragPoint.x, win.dragPoint.y)
         band: !tabRow.visible && win.tab !== null && win.tab.leaves.length > 1
         bandText: Aeroport.tr("New Tab")
         label: !win.paneDrag ? "" : win.dropAt && win.dropAt.kind === "window" ? Aeroport.tr("New Window")
@@ -2898,7 +2902,7 @@ Window {
         readonly property point below: win.tipOwner ? win.tipOwner.mapToItem(win.contentItem, win.tipOwner.width / 2, win.tipOwner.height) : Qt.point(0, 0)
         width: tipLabel.implicitWidth + 2 * FiliTheme.space2
         height: tipLabel.implicitHeight + 2 * FiliTheme.space1
-        x: Math.max(FiliTheme.space1, Math.min(win.width - width - FiliTheme.space1, below.x - width / 2))
+        x: Math.max(FiliTheme.space1, Math.min(win.contentItem.width - width - FiliTheme.space1, below.x - width / 2))
         y: below.y + FiliTheme.space1
         radius: FiliTheme.radiusControl
         color: FiliTheme.backgroundDeep
